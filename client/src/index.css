@@ -1,0 +1,95 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes alertFadeSlide {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes popoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.alert-card {
+  border-radius: 1rem;
+  padding: 0.9rem 1rem;
+  border-width: 1px;
+  border-left-width: 4px;
+  box-shadow: 0 6px 18px -6px rgba(14, 75, 29, 0.12);
+  animation: alertFadeSlide 0.22s ease-out;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.alert-card:hover {
+  box-shadow: 0 10px 22px -6px rgba(14, 75, 29, 0.16);
+}
+
+.alert-success {
+  background: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%);
+  border-color: #bbf7d0;
+  border-left-color: #0e4b1d;
+  color: #065f46;
+}
+
+.alert-error {
+  background: linear-gradient(135deg, #fef2f2 0%, #fff1f2 100%);
+  border-color: #fecaca;
+  border-left-color: #dc2626;
+  color: #991b1b;
+}
+
+.alert-warning {
+  background: linear-gradient(135deg, #f3fae6 0%, #ebf5d6 100%);
+  border-color: rgba(118, 184, 0, 0.45);
+  border-left-color: #76b800;
+  color: #1e293b;
+}
+
+.alert-info {
+  background: linear-gradient(135deg, #f0f9ff 0%, #f8fafc 100%);
+  border-color: #bae6fd;
+  border-left-color: #0284c7;
+  color: #0c4a6e;
+}
+
+.bell-popover {
+  animation: popoverIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 20px 40px -12px rgba(9, 52, 20, 0.22), 0 4px 12px -2px rgba(0, 0, 0, 0.06);
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}
