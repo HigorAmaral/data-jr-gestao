@@ -11,6 +11,9 @@ import {
   X,
   CheckCircle2,
   ShieldCheck,
+  Building2,
+  QrCode,
+  Handshake,
 } from 'lucide-react';
 import { apiFetch, formatBRL, formatDateBR } from '../api';
 
@@ -64,6 +67,7 @@ export default function BillingView() {
 
   // Visualização / Impressão de documento
   const [printDoc, setPrintDoc] = useState(null);
+  const [partnerMode, setPartnerMode] = useState(true);
 
   async function loadAll() {
     setLoading(true);
@@ -224,6 +228,9 @@ export default function BillingView() {
   if (printDoc) {
     const isInvoice = printDoc.docType === 'invoice';
     const d = printDoc.data;
+    const verificationCode = `DJR-${String(d.issue_date || '2026').slice(0, 4)}-${String(d.id || 1).padStart(4, '0')}-${String(d.invoice_number || d.contract_number || 'DOC').replace(/[^A-Z0-9]/gi, '').slice(-4).toUpperCase()}`;
+    const competence = d.issue_date && d.issue_date.length >= 7 ? `${d.issue_date.slice(5, 7)}/${d.issue_date.slice(0, 4)}` : '11/2026';
+
     return (
       <div className="space-y-4">
         <div className="no-print flex flex-wrap items-center justify-between gap-2">
@@ -233,125 +240,360 @@ export default function BillingView() {
           >
             ← Voltar para {isInvoice ? 'Notas Fiscais' : 'Contratos'}
           </button>
-          <button
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-xl bg-forest text-white hover:bg-forest-dark"
-          >
-            <Printer className="w-4 h-4" />
-            Imprimir / Salvar PDF
-          </button>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm p-6 sm:p-10 max-w-4xl mx-auto text-xs text-slate-700 space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
-            <div>
-              <img src="/logo-horizontal.png" alt="DATA Jr." className="h-10 object-contain mb-2" />
-              <p className="font-bold text-forest">
-                DATA Jr. — Desenvolvimento de Automação e Tecnologia Agrícola
-              </p>
-              <p className="text-[11px] text-slate-500">
-                Empresa Júnior vinculada ao IFC – Campus Araquari • ej.datajunior@gmail.com
-              </p>
-            </div>
-            <div className="text-right">
-              <span className="inline-block px-3 py-1 rounded-full bg-sprout-light text-forest font-bold uppercase text-[11px]">
-                {isInvoice ? `Nota / Recibo ${d.invoice_number}` : `Contrato ${d.contract_number}`}
-              </span>
-              <p className="text-[11px] text-slate-500 mt-1">
-                {isInvoice ? `Emissão: ${formatDateBR(d.issue_date)}` : `Status: ${d.status}`}
-              </p>
-            </div>
-          </div>
-
-          {isInvoice ? (
-            <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#F6F9F6] p-4 rounded-xl">
-                <div>
-                  <p className="text-[10px] uppercase font-bold text-slate-400">Tomador / Cliente</p>
-                  <p className="font-bold text-slate-800 text-sm mt-0.5">{d.client_name}</p>
-                  {d.client_document && <p>CPF/CNPJ: {d.client_document}</p>}
-                  {d.client_email && <p>E-mail: {d.client_email}</p>}
-                </div>
-                <div>
-                  <p className="text-[10px] uppercase font-bold text-slate-400">Classificação</p>
-                  <p className="font-semibold text-forest mt-0.5">{d.kind}</p>
-                  {d.project_name && <p>Projeto: {d.project_name}</p>}
-                </div>
-              </div>
-
-              <div>
-                <p className="text-[10px] uppercase font-bold text-slate-400 mb-1">
-                  Discriminação do Produto / Serviço
-                </p>
-                <div className="p-4 rounded-xl border border-slate-200 whitespace-pre-line">
-                  {d.description}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="p-3.5 rounded-xl border border-slate-200">
-                  <span className="text-slate-500">Valor Bruto</span>
-                  <p className="text-base font-bold text-slate-800 mt-0.5">{formatBRL(d.gross_amount)}</p>
-                </div>
-                <div className="p-3.5 rounded-xl border border-slate-200">
-                  <span className="text-slate-500">Impostos / Retenções</span>
-                  <p className="text-base font-bold text-amber-700 mt-0.5">{formatBRL(d.tax_amount)}</p>
-                </div>
-                <div className="p-3.5 rounded-xl bg-forest text-white">
-                  <span className="text-emerald-100">Valor Líquido (Conta EJ)</span>
-                  <p className="text-base font-bold mt-0.5">{formatBRL(d.net_amount)}</p>
-                </div>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="text-center">
-                <h2 className="text-base font-bold text-slate-900 uppercase">
-                  Contrato de Prestação de Serviços Tecnológicos — {d.contract_number}
-                </h2>
-                <p className="text-slate-500 mt-0.5">{d.title}</p>
-              </div>
-
-              <div className="space-y-3 leading-relaxed text-justify">
-                <p>
-                  <strong>CONTRATANTE:</strong> {d.client_name}
-                  {d.client_document ? `, inscrito(a) no CPF/CNPJ sob nº ${d.client_document}` : ''}
-                  {d.client_address ? `, com endereço em ${d.client_address}` : ''}.
-                </p>
-                <p>
-                  <strong>CONTRATADA:</strong> <strong>DATA Jr. — Desenvolvimento de Automação e Tecnologia Agrícola</strong>, Empresa Júnior sem fins lucrativos vinculada ao Instituto Federal Catarinense (IFC – Campus Araquari), regida pela Resolução IFC nº 63/2021.
-                </p>
-                <p>
-                  <strong>CLÁUSULA 1ª — DO OBJETO:</strong> {d.scope}
-                </p>
-                <p>
-                  <strong>CLÁUSULA 2ª — DO VALOR E PAGAMENTO:</strong> Pelos serviços/produtos descritos, a CONTRATANTE pagará diretamente à conta institucional da CONTRATADA o valor total de <strong>{formatBRL(d.total_value)}</strong> ({d.payment_terms}), mediante emissão de Nota Fiscal.
-                </p>
-                <p>
-                  <strong>CLÁUSULA 3ª — DA NATUREZA FORMATIVA E SUPERVISÃO (RESOLUÇÃO IFC Nº 63/2021):</strong> Os valores recebidos destinam-se integralmente ao custeio operacional e reinvestimento na Empresa Júnior, vedada qualquer remuneração aos estudantes membros. As atividades contam com supervisão técnica de: <strong>{d.ifc_advisor}</strong>.
-                </p>
-                <p>
-                  <strong>CLÁUSULA 4ª — DA VIGÊNCIA:</strong> Vigência de {formatDateBR(d.start_date)} até {formatDateBR(d.end_date)}.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 pt-10 text-center">
-                <div className="border-t border-slate-400 pt-2">
-                  <p className="font-bold text-slate-800">{d.client_name}</p>
-                  <p className="text-slate-500">Contratante</p>
-                </div>
-                <div className="border-t border-slate-400 pt-2">
-                  <p className="font-bold text-forest">DATA Jr. — IFC Campus Araquari</p>
-                  <p className="text-slate-500">Contratada</p>
-                </div>
-              </div>
-            </>
-          )}
-
-          <div className="pt-4 border-t border-slate-100 text-[11px] text-slate-400 text-center">
-            Documento gerado pelo Sistema de Gestão DATA Jr. • Conformidade Resolução IFC nº 63/2021
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => setPartnerMode((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl border transition ${
+                partnerMode
+                  ? 'bg-sprout-light border-emerald-200 text-forest'
+                  : 'bg-white border-slate-200 text-slate-600'
+              }`}
+              title="Alternar exibição da parceira intermediadora ConsuPEJ"
+            >
+              <Handshake className="w-4 h-4" />
+              {partnerMode ? 'Com Parceira ConsuPEJ ✓' : 'Direto (Sem Parceira)'}
+            </button>
+            <button
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-xl bg-forest text-white hover:bg-forest-dark"
+            >
+              <Printer className="w-4 h-4" />
+              Imprimir / Salvar PDF
+            </button>
           </div>
         </div>
+
+        {isInvoice ? (
+          <div className="bg-white rounded-2xl border border-slate-300 shadow-sm max-w-4xl mx-auto text-xs text-slate-800 overflow-hidden">
+            {/* Cabeçalho Oficial DANFSe / NFS-e */}
+            <div className="grid grid-cols-1 md:grid-cols-12 border-b-2 border-forest">
+              <div className="md:col-span-6 p-5 flex items-center gap-3.5 border-b md:border-b-0 md:border-r border-slate-200">
+                <img src="/logo-horizontal.png" alt="DATA Jr." className="h-11 object-contain shrink-0" />
+                <div className="min-w-0">
+                  <p className="font-extrabold text-forest text-sm leading-tight">
+                    DATA Jr. — Tecnologia e Automação Agrícola
+                  </p>
+                  <p className="text-[11px] text-slate-600 mt-0.5">
+                    Instituto Federal Catarinense (IFC) — Campus Araquari
+                  </p>
+                  <p className="text-[10px] text-slate-500">
+                    Rodovia BR-280, km 27 • CEP 89245-000 • Araquari/SC
+                  </p>
+                  <p className="text-[10px] text-slate-500">ej.datajunior@gmail.com</p>
+                </div>
+              </div>
+
+              <div className="md:col-span-3 p-4 bg-[#F6F9F6] flex flex-col justify-center items-center text-center border-b md:border-b-0 md:border-r border-slate-200">
+                <span className="text-[10px] uppercase tracking-wider font-bold text-slate-500">
+                  Documento Fiscal de Serviços
+                </span>
+                <p className="text-sm font-extrabold text-forest mt-0.5">NFS-e / DANFSe</p>
+                <span className="mt-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                  {d.status || 'Emitida'}
+                </span>
+              </div>
+
+              <div className="md:col-span-3 p-4 flex items-center justify-between gap-2 bg-slate-50">
+                <div className="space-y-1">
+                  <div>
+                    <p className="text-[9px] uppercase font-bold text-slate-400">Número da Nota</p>
+                    <p className="font-mono font-extrabold text-sm text-forest">{d.invoice_number}</p>
+                  </div>
+                  <div>
+                    <p className="text-[9px] uppercase font-bold text-slate-400">Emissão / Competência</p>
+                    <p className="font-semibold text-[11px]">
+                      {formatDateBR(d.issue_date)} • {competence}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[9px] uppercase font-bold text-slate-400">Cód. Verificação</p>
+                    <p className="font-mono text-[10px] font-bold text-slate-700">{verificationCode}</p>
+                  </div>
+                </div>
+                <div className="p-1.5 rounded-lg border border-slate-200 bg-white shrink-0">
+                  <QrCode className="w-10 h-10 text-forest" />
+                </div>
+              </div>
+            </div>
+
+            <div className="p-5 sm:p-6 space-y-4">
+              {/* Quadro Prestador & Parceira */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="rounded-xl border border-slate-200 p-3.5 bg-[#F6F9F6]/60">
+                  <p className="text-[10px] uppercase tracking-wide font-bold text-forest mb-1.5 flex items-center gap-1">
+                    <Building2 className="w-3.5 h-3.5" />
+                    Prestador Técnico Executor
+                  </p>
+                  <p className="font-bold text-slate-800">
+                    DATA Jr. — Desenvolvimento de Automação e Tecnologia Agrícola
+                  </p>
+                  <p className="text-[11px] text-slate-600 mt-0.5">
+                    Natureza: Associação Civil sem Fins Lucrativos (Resolução IFC nº 63/2021)
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Município da Prestação: Araquari / SC • Operação: {d.kind}
+                  </p>
+                </div>
+
+                {partnerMode ? (
+                  <div className="rounded-xl border border-emerald-200 p-3.5 bg-emerald-50/40">
+                    <p className="text-[10px] uppercase tracking-wide font-bold text-forest mb-1.5 flex items-center gap-1">
+                      <Handshake className="w-3.5 h-3.5" />
+                      Empresa Júnior Parceira / Intermediadora
+                    </p>
+                    <p className="font-bold text-slate-800">ConsuPEJ — Consultoria Agropecuária</p>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      CNPJ: 34.935.339/0001-00 • Sala C-211, Bloco C — IFC Araquari
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Banco 403 (Cora SCD) • Ag. 0001 • Conta 1300173-2 • consupej@gmail.com
+                    </p>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-slate-200 p-3.5 bg-slate-50">
+                    <p className="text-[10px] uppercase tracking-wide font-bold text-slate-500 mb-1.5">
+                      Vinculação / Projeto
+                    </p>
+                    <p className="font-bold text-slate-800">{d.project_name || 'Faturamento Direto DATA Jr.'}</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Supervisão técnica institucional • IFC Campus Araquari
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Quadro Tomador do Serviço */}
+              <div className="rounded-xl border border-slate-200 p-3.5">
+                <p className="text-[10px] uppercase tracking-wide font-bold text-slate-400 mb-1.5">
+                  Tomador do Serviço (Cliente / Contratante)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                  <div>
+                    <span className="text-slate-400 text-[10px] block">Nome / Razão Social</span>
+                    <strong className="text-slate-900">{d.client_name}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 text-[10px] block">CPF / CNPJ</span>
+                    <span className="font-mono font-medium text-slate-700">
+                      {d.client_document || 'Não informado'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 text-[10px] block">E-mail / Projeto</span>
+                    <span className="text-slate-700">
+                      {d.client_email || '—'} {d.project_name ? `• ${d.project_name}` : ''}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Tabela de Discriminação dos Serviços */}
+              <div className="rounded-xl border border-slate-200 overflow-hidden">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-forest text-white text-[10px] uppercase">
+                    <tr>
+                      <th className="px-3.5 py-2.5 w-16">Item</th>
+                      <th className="px-3.5 py-2.5">Discriminação dos Serviços / Produtos Tecnológicos</th>
+                      <th className="px-3.5 py-2.5 text-center w-16">Qtd</th>
+                      <th className="px-3.5 py-2.5 text-right w-32">Valor Unit.</th>
+                      <th className="px-3.5 py-2.5 text-right w-32">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr className="border-b border-slate-100">
+                      <td className="px-3.5 py-3 font-mono text-slate-500 align-top">001</td>
+                      <td className="px-3.5 py-3 whitespace-pre-line text-slate-800 leading-relaxed">
+                        {d.description}
+                      </td>
+                      <td className="px-3.5 py-3 text-center align-top">1,00</td>
+                      <td className="px-3.5 py-3 text-right align-top">{formatBRL(d.gross_amount)}</td>
+                      <td className="px-3.5 py-3 text-right font-bold align-top">{formatBRL(d.gross_amount)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Quadro Tributação & Totais */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3 rounded-xl border border-slate-200 bg-slate-50">
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Valor Bruto Serviços</span>
+                  <p className="text-sm font-bold text-slate-800 mt-0.5">{formatBRL(d.gross_amount)}</p>
+                </div>
+                <div className="p-3 rounded-xl border border-slate-200 bg-slate-50">
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Deduções / Descontos</span>
+                  <p className="text-sm font-bold text-slate-600 mt-0.5">{formatBRL(0)}</p>
+                </div>
+                <div className="p-3 rounded-xl border border-slate-200 bg-amber-50/50">
+                  <span className="text-[10px] uppercase font-bold text-amber-700">ISS / Retenções</span>
+                  <p className="text-sm font-bold text-amber-800 mt-0.5">- {formatBRL(d.tax_amount)}</p>
+                </div>
+                <div className="p-3 rounded-xl bg-forest text-white">
+                  <span className="text-[10px] uppercase font-bold text-emerald-100">Valor Líquido da NF</span>
+                  <p className="text-base font-extrabold mt-0.5">{formatBRL(d.net_amount)}</p>
+                </div>
+              </div>
+
+              {/* Informações Complementares + Canhoto */}
+              <div className="rounded-xl border border-slate-200 p-3.5 bg-slate-50/60 text-[11px] text-slate-600 space-y-1">
+                <p className="font-bold text-slate-700 uppercase text-[10px]">Informações Complementares</p>
+                <p>
+                  {d.notes ||
+                    'Associação sem fins lucrativos (Resolução IFC nº 63/2021). Receita integralmente revertida para custeio operacional, pesquisa e formação técnica dos membros da DATA Jr.'}
+                </p>
+              </div>
+
+              <div className="border-t-2 border-dashed border-slate-300 pt-3 mt-4">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end text-[10px] text-slate-500">
+                  <div className="sm:col-span-6">
+                    <p className="font-bold text-slate-700">
+                      Recebemos de DATA Jr. / ConsuPEJ os serviços constantes na {d.invoice_number}.
+                    </p>
+                    <p className="mt-4 border-b border-slate-400 pb-0.5">Data do Recebimento: ____/____/________</p>
+                  </div>
+                  <div className="sm:col-span-6">
+                    <p className="mt-7 border-b border-slate-400 pb-0.5 text-center">
+                      Identificação e Assinatura do Tomador ({d.client_name})
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm p-6 sm:p-10 max-w-4xl mx-auto text-xs text-slate-700 space-y-6">
+            {/* Cabeçalho Institucional Contrato */}
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-slate-800 pb-4">
+              <div className="flex items-center gap-3">
+                <img src="/logo-horizontal.png" alt="DATA Jr." className="h-10 object-contain" />
+                <div>
+                  <p className="font-bold text-forest">
+                    DATA Jr. — Desenvolvimento de Automação e Tecnologia Agrícola
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Instituto Federal Catarinense – Campus Araquari • Rodovia BR-280, km 27 • ej.datajunior@gmail.com
+                  </p>
+                  {partnerMode && (
+                    <p className="text-[11px] text-emerald-700 font-semibold">
+                      Parceira Intermediadora: ConsuPEJ – Consultoria Agropecuária (CNPJ 34.935.339/0001-00)
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="text-right">
+                <span className="inline-block px-3 py-1 rounded-full bg-sprout-light text-forest font-bold uppercase text-[11px]">
+                  Contrato {d.contract_number}
+                </span>
+                <p className="text-[11px] text-slate-500 mt-1">Status: {d.status}</p>
+              </div>
+            </div>
+
+            <div className="text-center">
+              <h2 className="text-base font-bold text-slate-900 uppercase tracking-wide">
+                {partnerMode
+                  ? 'CONTRATO COLABORATIVO DE PRESTAÇÃO DE SERVIÇOS'
+                  : `CONTRATO DE PRESTAÇÃO DE SERVIÇOS TECNOLÓGICOS — ${d.contract_number}`}
+              </h2>
+              <p className="text-slate-500 mt-0.5">{d.title}</p>
+            </div>
+
+            <div className="space-y-3 leading-relaxed text-justify">
+              <p>Pelo presente instrumento particular, celebram entre si as partes:</p>
+              <p>
+                <strong>CONTRATANTE:</strong> {d.client_name}
+                {d.client_document ? `, inscrito(a) no CPF/CNPJ sob nº ${d.client_document}` : ''}
+                {d.client_address ? `, residente/sediado(a) em ${d.client_address}` : ''}.
+              </p>
+
+              {partnerMode ? (
+                <>
+                  <p>
+                    <strong>CONTRATADA 1 (Intermediadora):</strong>{' '}
+                    <strong>ConsuPEJ - Consultoria Agropecuária</strong>, associação civil sem fins lucrativos, com sede na sala C-211 no Bloco C do Instituto Federal Catarinense - Campus Araquari, Rodovia BR 280 - km 27, Araquari/SC, CEP 89245-000, inscrita no CNPJ sob o nº <strong>34.935.339/0001-00</strong>, e-mail: consupej@gmail.com.
+                  </p>
+                  <p>
+                    <strong>CONTRATADA 2 (Executora Técnica):</strong>{' '}
+                    <strong>DATA Jr. — Desenvolvimento de Automação e Tecnologia Agrícola</strong>, Empresa Júnior vinculada ao Instituto Federal Catarinense (IFC – Campus Araquari), regida pela Resolução IFC nº 63/2021, e-mail: ej.datajunior@gmail.com, sob supervisão técnica de: <strong>{d.ifc_advisor}</strong>.
+                  </p>
+                </>
+              ) : (
+                <p>
+                  <strong>CONTRATADA:</strong>{' '}
+                  <strong>DATA Jr. — Desenvolvimento de Automação e Tecnologia Agrícola</strong>, Empresa Júnior sem fins lucrativos vinculada ao Instituto Federal Catarinense (IFC – Campus Araquari), regida pela Resolução IFC nº 63/2021, sob supervisão de: <strong>{d.ifc_advisor}</strong>.
+                </p>
+              )}
+
+              <p>
+                <strong>CLÁUSULA PRIMEIRA — DISPOSIÇÕES INICIAIS:</strong> As partes declaram possuir capacidade jurídica para firmar o presente instrumento, comprometendo-se reciprocamente a respeitar suas cláusulas sem exclusividade, desde que não haja conflito de interesses.
+              </p>
+
+              <p>
+                <strong>CLÁUSULA SEGUNDA — DO OBJETO:</strong>{' '}
+                {partnerMode
+                  ? `Constitui objeto a intermediação pela CONTRATADA 1 (ConsuPEJ) e o desenvolvimento, configuração e entrega pela CONTRATADA 2 (DATA Jr.) do seguinte escopo: ${d.scope}`
+                  : d.scope}
+              </p>
+
+              <p>
+                <strong>CLÁUSULA TERCEIRA — DA EXECUÇÃO E OBRIGAÇÕES:</strong> Os serviços serão executados dentro da boa técnica e normas vigentes, incluindo levantamento de campo, desenvolvimento/montagem do sistema, configuração da plataforma de dados, instalação e testes de entrega com orientação ao CONTRATANTE. Caso aplicável chip SIM e plano de dados móveis para telemetria, o fornecimento e manutenção da franquia incumbem à CONTRATANTE.
+              </p>
+
+              <p>
+                <strong>CLÁUSULA QUARTA — DO PRAZO E VIGÊNCIA:</strong> O contrato entra em vigor na data de sua assinatura, com previsão de execução entre <strong>{formatDateBR(d.start_date)}</strong> e <strong>{formatDateBR(d.end_date)}</strong>, podendo ser prorrogado por acordo entre as partes ou atraso no fornecimento de acessos/materiais pela CONTRATANTE.
+              </p>
+
+              <p>
+                <strong>CLÁUSULA QUINTA — DOS VALORES, REPASSE E FORMA DE PAGAMENTO:</strong>{' '}
+                {partnerMode
+                  ? `Pela execução dos serviços, a CONTRATANTE pagará o valor total de ${formatBRL(d.total_value)} (${d.payment_terms}) na conta da CONTRATADA 1 (Banco 403 Cora SCD • Ag. 0001 • Conta 1300173-2 • Titular ConsuPEJ - Consultoria Agropecuária), que atuará sem remuneração própria de intermediação (R$ 0,00) e repassará integralmente o valor à CONTRATADA 2 (DATA Jr.) em até 5 dias úteis, mediante emissão de Nota Fiscal. O inadimplemento acarretará multa de 1,8% e juros de 1% ao mês.`
+                  : `Pela execução dos serviços, a CONTRATANTE pagará diretamente à conta institucional da CONTRATADA o valor total de ${formatBRL(d.total_value)} (${d.payment_terms}), mediante emissão de Nota Fiscal.`}
+              </p>
+
+              <p>
+                <strong>CLÁUSULA SEXTA — PROPRIEDADE INTELECTUAL E USO DE IMAGEM:</strong> Estudos, códigos-fonte base, relatórios e arquiteturas desenvolvidas permanecem sob propriedade intelectual das CONTRATADAS, garantindo-se à CONTRATANTE o pleno uso das entregas contratadas, bem como autorizada a divulgação institucional/acadêmica do projeto pela EJ.
+              </p>
+
+              <p>
+                <strong>CLÁUSULA SÉTIMA — RESCISÃO E FORO:</strong> Eventual rescisão imotivada exigirá aviso prévio de 30 (trinta) dias e multa compensatória de 10% sobre o saldo contratual. As partes elegem o foro da Comarca de <strong>Araquari/SC</strong> (título executivo extrajudicial, art. 784 do CPC) para dirimir quaisquer controvérsias.
+              </p>
+            </div>
+
+            <p className="text-right text-slate-600 pt-2">
+              Araquari/SC, {formatDateBR(d.start_date) || '27/11/2026'}.
+            </p>
+
+            <div className={`grid grid-cols-1 ${partnerMode ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-6 pt-8 text-center`}>
+              <div className="border-t border-slate-400 pt-2">
+                <p className="font-bold text-slate-800">{d.client_name}</p>
+                <p className="text-slate-500">Contratante</p>
+              </div>
+              {partnerMode && (
+                <div className="border-t border-slate-400 pt-2">
+                  <p className="font-bold text-forest">ConsuPEJ — Consultoria Agropecuária</p>
+                  <p className="text-slate-500">Contratada 1 (Intermediadora)</p>
+                </div>
+              )}
+              <div className="border-t border-slate-400 pt-2">
+                <p className="font-bold text-forest">DATA Jr. — IFC Campus Araquari</p>
+                <p className="text-slate-500">{partnerMode ? 'Contratada 2 (Executora)' : 'Contratada'}</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-6 text-xs text-slate-500">
+              <div className="border-t border-slate-300 pt-2">
+                <p className="font-semibold text-slate-700">Testemunha 1</p>
+                <p>Nome / CPF / RG:</p>
+              </div>
+              <div className="border-t border-slate-300 pt-2">
+                <p className="font-semibold text-slate-700">Testemunha 2</p>
+                <p>Nome / CPF / RG:</p>
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-slate-100 text-[11px] text-slate-400 text-center">
+              Documento gerado pelo Sistema de Gestão DATA Jr. • Conformidade Resolução IFC nº 63/2021
+            </div>
+          </div>
+        )}
       </div>
     );
   }
