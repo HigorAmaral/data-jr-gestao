@@ -7,9 +7,23 @@ const router = express.Router();
 router.use(authMiddleware, blockReadOnly);
 
 // ---------------- CRM / FUNIL DE CLIENTES ----------------
+async function resolveAssignee(assigneeMemberId) {
+  if (!assigneeMemberId) return { assignee_member_id: null, assignee_name: '' };
+  const member = await db.queryOne('SELECT id, name FROM members WHERE id = $1', [Number(assigneeMemberId)]);
+  if (!member) return { assignee_member_id: null, assignee_name: '' };
+  return { assignee_member_id: member.id, assignee_name: member.name };
+}
+
 router.get('/leads', async (req, res) => {
   try {
-    const { rows } = await db.query('SELECT * FROM crm_leads ORDER BY id DESC');
+    const { rows } = await db.query(
+      `SELECT l.*,
+              COALESCE(NULLIF(l.assignee_name, ''), m.name, '') AS assignee_name,
+              COALESCE(m.role, '') AS assignee_role
+       FROM crm_leads l
+       LEFT JOIN members m ON m.id = l.assignee_member_id
+       ORDER BY l.id DESC`
+    );
     const leads = rows.map((l) => ({ ...l, estimated_value: Number(l.estimated_value || 0) }));
     return res.json({ leads });
   } catch (err) {
@@ -30,14 +44,28 @@ router.post('/leads', async (req, res) => {
       estimated_value = 0,
       next_action = '',
       notes = '',
+      assignee_member_id = null,
     } = req.body || {};
 
     if (!name) return res.status(400).json({ error: 'Nome do produtor / cliente é obrigatório.' });
 
+    const assignee = await resolveAssignee(assignee_member_id);
     const created = await db.queryOne(
-      `INSERT INTO crm_leads (name, phone, property_name, crop_type, city, stage, estimated_value, next_action, notes)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
-      [String(name).trim(), phone, property_name, crop_type, city, stage, Number(estimated_value) || 0, next_action, notes]
+      `INSERT INTO crm_leads (name, phone, property_name, crop_type, city, stage, estimated_value, next_action, notes, assignee_member_id, assignee_name)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+      [
+        String(name).trim(),
+        phone,
+        property_name,
+        crop_type,
+        city,
+        stage,
+        Number(estimated_value) || 0,
+        next_action,
+        notes,
+        assignee.assignee_member_id,
+        assignee.assignee_name,
+      ]
     );
     await logAudit(req.user?.email, 'Novo Lead CRM', 'CRM', `${name} (${stage})`);
     return res.status(201).json({ lead: { ...created, estimated_value: Number(created.estimated_value) } });
@@ -50,11 +78,13 @@ router.post('/leads', async (req, res) => {
 router.put('/leads/:id', async (req, res) => {
   try {
     const b = req.body || {};
+    const assignee = await resolveAssignee(b.assignee_member_id);
     const updated = await db.queryOne(
       `UPDATE crm_leads SET
         name = $1, phone = $2, property_name = $3, crop_type = $4, city = $5,
-        stage = $6, estimated_value = $7, next_action = $8, notes = $9
-       WHERE id = $10 RETURNING *`,
+        stage = $6, estimated_value = $7, next_action = $8, notes = $9,
+        assignee_member_id = $10, assignee_name = $11
+       WHERE id = $12 RETURNING *`,
       [
         String(b.name || '').trim(),
         b.phone || '',
@@ -65,6 +95,8 @@ router.put('/leads/:id', async (req, res) => {
         Number(b.estimated_value) || 0,
         b.next_action || '',
         b.notes || '',
+        assignee.assignee_member_id,
+        assignee.assignee_name,
         Number(req.params.id),
       ]
     );
@@ -87,6 +119,27 @@ router.patch('/leads/:id/stage', async (req, res) => {
     return res.json({ lead: updated });
   } catch (err) {
     return res.status(500).json({ error: 'Erro ao mover estágio do lead.' });
+  }
+});
+
+router.patch('/leads/:id/assignee', async (req, res) => {
+  try {
+    const assignee = await resolveAssignee(req.body?.assignee_member_id);
+    const updated = await db.queryOne(
+      'UPDATE crm_leads SET assignee_member_id = $1, assignee_name = $2 WHERE id = $3 RETURNING *',
+      [assignee.assignee_member_id, assignee.assignee_name, Number(req.params.id)]
+    );
+    if (!updated) return res.status(404).json({ error: 'Lead não encontrado.' });
+    await logAudit(
+      req.user?.email,
+      'Atribuir Responsável',
+      'CRM',
+      `${updated.name} -> ${assignee.assignee_name || 'Sem responsável'}`
+    );
+    return res.json({ lead: { ...updated, estimated_value: Number(updated.estimated_value || 0) } });
+  } catch (err) {
+    console.error('Erro ao atribuir responsável:', err);
+    return res.status(500).json({ error: 'Erro ao atribuir responsável ao card.' });
   }
 });
 

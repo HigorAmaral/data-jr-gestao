@@ -221,6 +221,8 @@ async function ensureSchemaAndSeed() {
       estimated_value ${moneyCol} NOT NULL DEFAULT 0,
       next_action TEXT DEFAULT '',
       notes TEXT DEFAULT '',
+      assignee_member_id INTEGER REFERENCES members(id) ON DELETE SET NULL,
+      assignee_name TEXT DEFAULT '',
       created_at ${tsCol}
     )`,
     `CREATE TABLE IF NOT EXISTS field_units (
@@ -278,6 +280,8 @@ async function ensureSchemaAndSeed() {
     "ALTER TABLE transactions ADD COLUMN installment_label TEXT DEFAULT ''",
     "ALTER TABLE transactions ADD COLUMN attachment_name TEXT DEFAULT ''",
     "ALTER TABLE transactions ADD COLUMN attachment_data TEXT DEFAULT ''",
+    'ALTER TABLE crm_leads ADD COLUMN assignee_member_id INTEGER',
+    "ALTER TABLE crm_leads ADD COLUMN assignee_name TEXT DEFAULT ''",
   ];
   for (const sql of safeMigrations) {
     try {

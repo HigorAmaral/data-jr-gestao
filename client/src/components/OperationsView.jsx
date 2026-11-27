@@ -12,6 +12,8 @@ import {
   Phone,
   MapPin,
   Cpu,
+  UserPlus,
+  Search,
 } from 'lucide-react';
 import { apiFetch, formatBRL, formatDateBR } from '../api';
 
@@ -27,7 +29,15 @@ const EMPTY_LEAD = {
   estimated_value: '',
   next_action: '',
   notes: '',
+  assignee_member_id: '',
 };
+
+function getInitials(name) {
+  if (!name) return '?';
+  const parts = String(name).trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
 
 const EMPTY_UNIT = {
   serial_code: '',
@@ -48,6 +58,9 @@ export default function OperationsView() {
   const [leads, setLeads] = useState([]);
   const [units, setUnits] = useState([]);
   const [products, setProducts] = useState([]);
+  const [members, setMembers] = useState([]);
+  const [assigneeFilter, setAssigneeFilter] = useState('all');
+  const [leadSearch, setLeadSearch] = useState('');
   const [loading, setLoading] = useState(true);
 
   const [leadModal, setLeadModal] = useState(false);
@@ -63,14 +76,16 @@ export default function OperationsView() {
   async function loadAll() {
     setLoading(true);
     try {
-      const [lRes, uRes, pRes] = await Promise.all([
+      const [lRes, uRes, pRes, mRes] = await Promise.all([
         apiFetch('/api/crm/leads'),
         apiFetch('/api/crm/units'),
         apiFetch('/api/products'),
+        apiFetch('/api/members'),
       ]);
       setLeads(lRes.leads || []);
       setUnits(uRes.units || []);
       setProducts(pRes.products || []);
+      setMembers(mRes.members || []);
     } finally {
       setLoading(false);
     }
@@ -83,7 +98,11 @@ export default function OperationsView() {
   // --- Leads CRM ---
   async function saveLead(e) {
     e.preventDefault();
-    const payload = { ...leadForm, estimated_value: Number(leadForm.estimated_value || 0) };
+    const payload = {
+      ...leadForm,
+      estimated_value: Number(leadForm.estimated_value || 0),
+      assignee_member_id: leadForm.assignee_member_id ? Number(leadForm.assignee_member_id) : null,
+    };
     if (editingLeadId) {
       await apiFetch(`/api/crm/leads/${editingLeadId}`, { method: 'PUT', body: JSON.stringify(payload) });
     } else {
@@ -91,6 +110,30 @@ export default function OperationsView() {
     }
     setLeadModal(false);
     await loadAll();
+  }
+
+  async function assignLead(leadId, memberIdValue) {
+    const memberId = memberIdValue ? Number(memberIdValue) : null;
+    const member = members.find((m) => m.id === memberId);
+    setLeads((prev) =>
+      prev.map((item) =>
+        item.id === leadId
+          ? {
+              ...item,
+              assignee_member_id: memberId,
+              assignee_name: member ? member.name : '',
+            }
+          : item
+      )
+    );
+    try {
+      await apiFetch(`/api/crm/leads/${leadId}/assignee`, {
+        method: 'PATCH',
+        body: JSON.stringify({ assignee_member_id: memberId }),
+      });
+    } catch {
+      await loadAll();
+    }
   }
 
   async function moveLeadToStage(leadId, nextStage) {
@@ -187,9 +230,62 @@ export default function OperationsView() {
       {loading ? (
         <div className="p-6 text-sm text-slate-500">Carregando operação agro...</div>
       ) : subTab === 'crm' ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-4">
+        <div className="space-y-4">
+          {/* Barra de Filtros estilo GitHub Projects */}
+          <div className="bg-white rounded-2xl p-3.5 border border-emerald-100 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={leadSearch}
+                  onChange={(e) => setLeadSearch(e.target.value)}
+                  placeholder="Filtrar cards (cliente, sítio, cultura)..."
+                  className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-sprout w-64 max-w-full"
+                />
+              </div>
+              <select
+                value={assigneeFilter}
+                onChange={(e) => setAssigneeFilter(e.target.value)}
+                className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700"
+              >
+                <option value="all">Responsável: Todos</option>
+                <option value="unassigned">Sem responsável</option>
+                {members.map((m) => (
+                  <option key={m.id} value={String(m.id)}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <span className="text-[11px] text-slate-500">
+              Arraste os cards entre as colunas ou atribua um responsável diretamente no card.
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-4">
           {STAGES.map((stage, sIdx) => {
-            const stageLeads = leads.filter((l) => l.stage === stage);
+            const stageLeads = leads.filter((l) => {
+              if (l.stage !== stage) return false;
+              if (assigneeFilter === 'unassigned' && l.assignee_member_id) return false;
+              if (
+                assigneeFilter !== 'all' &&
+                assigneeFilter !== 'unassigned' &&
+                String(l.assignee_member_id || '') !== assigneeFilter
+              ) {
+                return false;
+              }
+              if (leadSearch.trim()) {
+                const q = leadSearch.toLowerCase();
+                return (
+                  (l.name || '').toLowerCase().includes(q) ||
+                  (l.property_name || '').toLowerCase().includes(q) ||
+                  (l.crop_type || '').toLowerCase().includes(q) ||
+                  (l.assignee_name || '').toLowerCase().includes(q)
+                );
+              }
+              return true;
+            });
             const isOver = dragOverStage === stage;
             return (
               <div
@@ -241,7 +337,10 @@ export default function OperationsView() {
                       }`}
                     >
                       <div className="flex items-start justify-between gap-1">
-                        <p className="font-bold text-slate-800 leading-tight">{l.name}</p>
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-mono font-semibold text-slate-400">#{l.id}</span>
+                          <p className="font-bold text-slate-800 leading-tight">{l.name}</p>
+                        </div>
                         <div className="flex gap-1 shrink-0">
                           <button
                             onClick={() => {
@@ -256,6 +355,7 @@ export default function OperationsView() {
                                 estimated_value: String(l.estimated_value || ''),
                                 next_action: l.next_action || '',
                                 notes: l.notes || '',
+                                assignee_member_id: l.assignee_member_id ? String(l.assignee_member_id) : '',
                               });
                               setLeadModal(true);
                             }}
@@ -281,6 +381,39 @@ export default function OperationsView() {
                       {l.estimated_value > 0 && (
                         <p className="font-bold text-forest">{formatBRL(l.estimated_value)}</p>
                       )}
+
+                      {/* Responsável estilo GitHub Issues */}
+                      <div
+                        className="flex items-center gap-1.5 pt-1"
+                        onMouseDown={(e) => e.stopPropagation()}
+                      >
+                        {l.assignee_name ? (
+                          <span
+                            className="w-5 h-5 rounded-full bg-forest text-white text-[9px] font-bold flex items-center justify-center shrink-0"
+                            title={l.assignee_name}
+                          >
+                            {getInitials(l.assignee_name)}
+                          </span>
+                        ) : (
+                          <span className="w-5 h-5 rounded-full border border-dashed border-slate-300 text-slate-400 flex items-center justify-center shrink-0">
+                            <UserPlus className="w-2.5 h-2.5" />
+                          </span>
+                        )}
+                        <select
+                          value={l.assignee_member_id ? String(l.assignee_member_id) : ''}
+                          onChange={(e) => assignLead(l.id, e.target.value)}
+                          className="flex-1 min-w-0 text-[11px] bg-white/80 border border-emerald-100 rounded-lg px-1.5 py-0.5 text-slate-700 focus:outline-none focus:ring-1 focus:ring-sprout truncate"
+                          title="Atribuir responsável"
+                        >
+                          <option value="">Sem responsável</option>
+                          {members.map((m) => (
+                            <option key={m.id} value={String(m.id)}>
+                              {m.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
                       <div className="flex items-center justify-between pt-1 border-t border-emerald-100/60">
                         <button
                           disabled={sIdx === 0}
@@ -308,6 +441,7 @@ export default function OperationsView() {
               </div>
             );
           })}
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -483,6 +617,21 @@ export default function OperationsView() {
                     className="w-full rounded-xl border border-slate-200 px-3 py-2"
                   />
                 </div>
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Responsável (Membro da EJ)</label>
+                <select
+                  value={leadForm.assignee_member_id}
+                  onChange={(e) => setLeadForm({ ...leadForm, assignee_member_id: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                >
+                  <option value="">Sem responsável atribuído</option>
+                  {members.map((m) => (
+                    <option key={m.id} value={String(m.id)}>
+                      {m.name} ({m.role})
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setLeadModal(false)} className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600">
