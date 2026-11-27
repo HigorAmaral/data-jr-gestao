@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Briefcase, Edit3, Trash2, X } from 'lucide-react';
 import { apiFetch, formatBRL, formatDateBR } from '../api';
+import { showConfirm } from './UiDialogHost';
 
 const EMPTY_PROJECT = {
   name: '',
@@ -72,7 +73,7 @@ export default function ProjectsView() {
   }
 
   async function handleDelete(id) {
-    if (!window.confirm('Excluir este projeto?')) return;
+    if (!(await showConfirm('Excluir este projeto?'))) return;
     await apiFetch(`/api/projects/${id}`, { method: 'DELETE' });
     await loadProjects();
   }

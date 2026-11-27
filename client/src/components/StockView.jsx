@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { showConfirm } from './UiDialogHost';
 import {
   Boxes,
   Search,
@@ -177,7 +178,7 @@ export default function StockView() {
   }
 
   async function handleDelete(item) {
-    if (!window.confirm(`Remover "${item.part_name}" do estoque?`)) return;
+    if (!(await showConfirm(`Remover "${item.part_name}" do estoque?`))) return;
     await apiFetch(`/api/products/${item.product_id}/parts/${item.id}`, {
       method: 'DELETE',
     });

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { showConfirm } from './UiDialogHost';
 import {
   Receipt,
   FileSignature,
@@ -150,7 +151,7 @@ export default function BillingView() {
   }
 
   async function deleteInvoice(id) {
-    if (!window.confirm('Excluir esta nota fiscal?')) return;
+    if (!(await showConfirm('Excluir esta nota fiscal?'))) return;
     await apiFetch(`/api/billing/invoices/${id}`, { method: 'DELETE' });
     await loadAll();
   }
@@ -206,7 +207,7 @@ export default function BillingView() {
   }
 
   async function deleteContract(id) {
-    if (!window.confirm('Excluir este contrato?')) return;
+    if (!(await showConfirm('Excluir este contrato?'))) return;
     await apiFetch(`/api/billing/contracts/${id}`, { method: 'DELETE' });
     await loadAll();
   }

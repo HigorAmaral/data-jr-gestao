@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, formatBRL, getToken, setToken } from './api';
 import LoginView from './components/LoginView';
+import UiDialogHost from './components/UiDialogHost';
 
 const DashboardView = lazy(() => import('./components/DashboardView'));
 const TransactionsView = lazy(() => import('./components/TransactionsView'));
@@ -84,6 +85,13 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [alerts, setAlerts] = useState([]);
+  const [dismissedKeys, setDismissedKeys] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('datajr_dismissed_alerts') || '[]');
+    } catch {
+      return [];
+    }
+  });
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
   const [darkMode, setDarkMode] = useState(() => {
@@ -179,6 +187,37 @@ export default function App() {
       })
       .catch(() => {});
   }, [user, year, activeTab]);
+
+  function getAlertKey(a) {
+    return `${a.id}:${a.title}:${a.subtitle || ''}`;
+  }
+
+  function saveDismissedKeys(nextKeys) {
+    setDismissedKeys(nextKeys);
+    try {
+      localStorage.setItem('datajr_dismissed_alerts', JSON.stringify(nextKeys));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function dismissAlert(alert) {
+    const key = getAlertKey(alert);
+    if (!dismissedKeys.includes(key)) {
+      saveDismissedKeys([...dismissedKeys, key]);
+    }
+  }
+
+  function clearAllAlerts() {
+    const keys = Array.from(new Set([...dismissedKeys, ...alerts.map(getAlertKey)]));
+    saveDismissedKeys(keys);
+  }
+
+  function restoreDismissedAlerts() {
+    saveDismissedKeys([]);
+  }
+
+  const visibleAlerts = alerts.filter((a) => !dismissedKeys.includes(getAlertKey(a)));
 
   function handleLogout() {
     setToken(null);
@@ -417,9 +456,9 @@ export default function App() {
                 title="Alertas e Lembretes"
               >
                 <Bell className="w-4 h-4" />
-                {alerts.length > 0 && (
+                {visibleAlerts.length > 0 && (
                   <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-sprout text-forest-dark text-[10px] font-bold flex items-center justify-center shadow-sm">
-                    {alerts.length}
+                    {visibleAlerts.length}
                   </span>
                 )}
               </button>
@@ -435,13 +474,13 @@ export default function App() {
                       <div className="flex items-center gap-2">
                         <Bell className="w-3.5 h-3.5 text-forest" />
                         <span className="text-xs font-bold text-slate-800">
-                          Alertas & Lembretes ({alerts.length})
+                          Alertas & Lembretes ({visibleAlerts.length})
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
-                        {alerts.length > 0 && (
+                        {visibleAlerts.length > 0 && (
                           <button
-                            onClick={() => setAlerts([])}
+                            onClick={clearAllAlerts}
                             className="text-[11px] font-semibold text-forest hover:underline"
                           >
                             Limpar
@@ -457,17 +496,25 @@ export default function App() {
                       </div>
                     </div>
 
-                    {alerts.length === 0 ? (
+                    {visibleAlerts.length === 0 ? (
                       <div className="p-6 text-center text-xs text-slate-500 space-y-1.5">
                         <CheckCircle2 className="w-7 h-7 text-sprout-dark mx-auto" />
                         <p className="font-semibold text-slate-700">Tudo em dia por aqui!</p>
                         <p className="text-[11px] text-slate-400">
                           Nenhum alerta pendente no momento.
                         </p>
+                        {alerts.length > 0 && (
+                          <button
+                            onClick={restoreDismissedAlerts}
+                            className="mt-1 text-[11px] font-semibold text-forest hover:underline"
+                          >
+                            Mostrar {alerts.length} aviso(s) dispensado(s)
+                          </button>
+                        )}
                       </div>
                     ) : (
                       <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
-                        {alerts.map((a) => {
+                        {visibleAlerts.map((a) => {
                           const Icon =
                             a.kind === 'finance'
                               ? AlertCircle
@@ -481,24 +528,38 @@ export default function App() {
                               ? 'bg-sprout-light text-forest'
                               : 'bg-emerald-50 text-forest';
                           return (
-                            <button
+                            <div
                               key={a.id}
-                              onClick={() => navigateTo(a.tab)}
-                              className="w-full text-left px-4 py-3 hover:bg-[#F6F9F6] flex items-start gap-3 transition group"
+                              className="px-4 py-3 hover:bg-[#F6F9F6] flex items-start gap-2.5 transition group"
                             >
-                              <div className={`p-2 rounded-xl shrink-0 mt-0.5 ${badgeStyle}`}>
-                                <Icon className="w-4 h-4" />
-                              </div>
-                              <div className="flex-1 min-w-0">
-                                <p className="text-xs font-semibold text-slate-800 group-hover:text-forest leading-snug">
-                                  {a.title}
-                                </p>
-                                {a.subtitle && (
-                                  <p className="text-[11px] text-slate-500 mt-0.5">{a.subtitle}</p>
-                                )}
-                              </div>
-                              <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-forest shrink-0 mt-1" />
-                            </button>
+                              <button
+                                onClick={() => navigateTo(a.tab)}
+                                className="flex-1 min-w-0 flex items-start gap-3 text-left"
+                              >
+                                <div className={`p-2 rounded-xl shrink-0 mt-0.5 ${badgeStyle}`}>
+                                  <Icon className="w-4 h-4" />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <p className="text-xs font-semibold text-slate-800 group-hover:text-forest leading-snug">
+                                    {a.title}
+                                  </p>
+                                  {a.subtitle && (
+                                    <p className="text-[11px] text-slate-500 mt-0.5">{a.subtitle}</p>
+                                  )}
+                                </div>
+                              </button>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  dismissAlert(a);
+                                }}
+                                className="p-1 rounded-lg text-slate-300 hover:text-slate-600 hover:bg-slate-100 shrink-0 mt-0.5"
+                                title="Dispensar notificação"
+                                aria-label="Dispensar notificação"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           );
                         })}
                       </div>
@@ -580,6 +641,7 @@ export default function App() {
           </div>
         </div>
       )}
+      <UiDialogHost />
     </div>
   );
 }

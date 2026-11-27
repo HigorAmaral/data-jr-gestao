@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, UserCog, Edit3, Trash2, X, ShieldCheck } from 'lucide-react';
 import { apiFetch, formatBRL } from '../api';
+import { showConfirm } from './UiDialogHost';
 
 const EMPTY_PROVIDER = {
   name: '',
@@ -71,7 +72,7 @@ export default function ProvidersView() {
   }
 
   async function handleDelete(id) {
-    if (!window.confirm('Remover este prestador externo?')) return;
+    if (!(await showConfirm('Remover este prestador externo?'))) return;
     await apiFetch(`/api/providers/${id}`, { method: 'DELETE' });
     await loadProviders();
   }

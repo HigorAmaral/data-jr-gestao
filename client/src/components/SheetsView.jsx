@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { showConfirm } from './UiDialogHost';
 import {
   Sheet,
   Plus,
@@ -170,7 +171,7 @@ export default function SheetsView({ year }) {
   }
 
   async function handleDelete(id) {
-    if (!window.confirm('Desconectar esta planilha? Os lançamentos já importados permanecem no sistema.')) return;
+    if (!(await showConfirm('Desconectar esta planilha? Os lançamentos já importados permanecem no sistema.'))) return;
     await apiFetch(`/api/sheets/connections/${id}`, { method: 'DELETE' });
     if (previewData) setPreviewData(null);
     await loadStatus();

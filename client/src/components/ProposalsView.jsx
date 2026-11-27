@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { showConfirm } from './UiDialogHost';
 import {
   FileCheck2,
   Plus,
@@ -135,7 +136,7 @@ export default function ProposalsView() {
   }
 
   async function handleConvert(p) {
-    if (!window.confirm(`Converter "${p.proposal_number}" em Projeto + Contrato?`)) return;
+    if (!(await showConfirm(`Converter "${p.proposal_number}" em Projeto + Contrato?`, { danger: false }))) return;
     setFeedback(null);
     try {
       await apiFetch(`/api/proposals/${p.id}/convert`, { method: 'POST' });
@@ -150,7 +151,7 @@ export default function ProposalsView() {
   }
 
   async function handleDelete(id) {
-    if (!window.confirm('Excluir este orçamento?')) return;
+    if (!(await showConfirm('Excluir este orçamento?'))) return;
     await apiFetch(`/api/proposals/${id}`, { method: 'DELETE' });
     await loadAll();
   }

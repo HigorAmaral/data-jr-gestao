@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { showConfirm } from './UiDialogHost';
 import {
   Plus,
   UserCheck,
@@ -98,7 +99,7 @@ export default function TeamView() {
   }
 
   async function handleDelete(id) {
-    if (!window.confirm('Remover este membro da equipe?')) return;
+    if (!(await showConfirm('Remover este membro da equipe?'))) return;
     await apiFetch(`/api/members/${id}`, { method: 'DELETE' });
     await loadData();
   }

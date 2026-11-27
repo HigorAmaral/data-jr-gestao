@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { showConfirm } from './UiDialogHost';
 import {
   Plus,
   Download,
@@ -138,7 +139,7 @@ export default function TransactionsView({ year }) {
   }
 
   async function handleDelete(id) {
-    if (!window.confirm('Deseja realmente excluir este lançamento?')) return;
+    if (!(await showConfirm('Deseja realmente excluir este lançamento?'))) return;
     await apiFetch(`/api/transactions/${id}`, { method: 'DELETE' });
     await loadData();
   }

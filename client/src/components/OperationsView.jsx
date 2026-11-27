@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { showConfirm } from './UiDialogHost';
 import {
   Kanban,
   Radio,
@@ -56,6 +57,8 @@ export default function OperationsView() {
   const [unitModal, setUnitModal] = useState(false);
   const [editingUnitId, setEditingUnitId] = useState(null);
   const [unitForm, setUnitForm] = useState(EMPTY_UNIT);
+  const [draggedLeadId, setDraggedLeadId] = useState(null);
+  const [dragOverStage, setDragOverStage] = useState(null);
 
   async function loadAll() {
     setLoading(true);
@@ -90,19 +93,29 @@ export default function OperationsView() {
     await loadAll();
   }
 
+  async function moveLeadToStage(leadId, nextStage) {
+    const lead = leads.find((item) => item.id === leadId);
+    if (!lead || lead.stage === nextStage) return;
+    setLeads((prev) => prev.map((item) => (item.id === leadId ? { ...item, stage: nextStage } : item)));
+    try {
+      await apiFetch(`/api/crm/leads/${leadId}/stage`, {
+        method: 'PATCH',
+        body: JSON.stringify({ stage: nextStage }),
+      });
+    } catch {
+      await loadAll();
+    }
+  }
+
   async function moveLead(lead, dir) {
     const idx = STAGES.indexOf(lead.stage);
     const next = STAGES[idx + dir];
     if (!next) return;
-    await apiFetch(`/api/crm/leads/${lead.id}/stage`, {
-      method: 'PATCH',
-      body: JSON.stringify({ stage: next }),
-    });
-    await loadAll();
+    await moveLeadToStage(lead.id, next);
   }
 
   async function deleteLead(id) {
-    if (!window.confirm('Remover este lead do CRM?')) return;
+    if (!(await showConfirm('Remover este lead do CRM?'))) return;
     await apiFetch(`/api/crm/leads/${id}`, { method: 'DELETE' });
     await loadAll();
   }
@@ -120,7 +133,7 @@ export default function OperationsView() {
   }
 
   async function deleteUnit(id) {
-    if (!window.confirm('Remover esta estação em campo?')) return;
+    if (!(await showConfirm('Remover esta estação em campo?'))) return;
     await apiFetch(`/api/crm/units/${id}`, { method: 'DELETE' });
     await loadAll();
   }
@@ -177,10 +190,30 @@ export default function OperationsView() {
         <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-4">
           {STAGES.map((stage, sIdx) => {
             const stageLeads = leads.filter((l) => l.stage === stage);
+            const isOver = dragOverStage === stage;
             return (
               <div
                 key={stage}
-                className="bg-white rounded-2xl border border-emerald-100 shadow-sm p-3.5 flex flex-col gap-3 min-h-[260px]"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dragOverStage !== stage) setDragOverStage(stage);
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget)) {
+                    setDragOverStage((prev) => (prev === stage ? null : prev));
+                  }
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const droppedId = Number(e.dataTransfer.getData('text/plain')) || draggedLeadId;
+                  setDragOverStage(null);
+                  setDraggedLeadId(null);
+                  if (droppedId) moveLeadToStage(droppedId, stage);
+                }}
+                className={`bg-white rounded-2xl border border-emerald-100 shadow-sm p-3.5 flex flex-col gap-3 min-h-[260px] transition ${
+                  isOver ? 'kanban-col-over' : ''
+                }`}
               >
                 <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                   <span className="text-xs font-bold text-forest">{stage}</span>
@@ -189,9 +222,24 @@ export default function OperationsView() {
                   </span>
                 </div>
 
-                <div className="space-y-2.5">
+                <div className="space-y-2.5 flex-1">
                   {stageLeads.map((l) => (
-                    <div key={l.id} className="p-3 rounded-xl bg-[#F6F9F6] border border-emerald-50 text-xs space-y-1.5">
+                    <div
+                      key={l.id}
+                      draggable
+                      onDragStart={(e) => {
+                        setDraggedLeadId(l.id);
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', String(l.id));
+                      }}
+                      onDragEnd={() => {
+                        setDraggedLeadId(null);
+                        setDragOverStage(null);
+                      }}
+                      className={`kanban-card p-3 rounded-xl bg-[#F6F9F6] border border-emerald-50 text-xs space-y-1.5 ${
+                        draggedLeadId === l.id ? 'kanban-card-dragging' : ''
+                      }`}
+                    >
                       <div className="flex items-start justify-between gap-1">
                         <p className="font-bold text-slate-800 leading-tight">{l.name}</p>
                         <div className="flex gap-1 shrink-0">

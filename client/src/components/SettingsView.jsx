@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { KeyRound, UserPlus, Users, CheckCircle2, AlertCircle, History, Download, Upload } from 'lucide-react';
 import { apiFetch, formatDateBR, getToken } from '../api';
+import { showAlert } from './UiDialogHost';
 
 export default function SettingsView({ user }) {
   const [users, setUsers] = useState([]);
@@ -287,10 +288,13 @@ export default function SettingsView({ user }) {
                       method: 'POST',
                       body: JSON.stringify({ data: parsed.data || parsed }),
                     });
-                    alert(`Backup restaurado com sucesso! ${res.restoredRows} registro(s) importado(s).`);
+                    await showAlert(`Backup restaurado com sucesso! ${res.restoredRows} registro(s) importado(s).`, {
+                      title: 'Backup restaurado',
+                      variant: 'success',
+                    });
                     await loadUsers();
                   } catch (err) {
-                    alert(err.message);
+                    await showAlert(err.message, { title: 'Erro ao restaurar backup', variant: 'error' });
                   } finally {
                     e.target.value = '';
                   }

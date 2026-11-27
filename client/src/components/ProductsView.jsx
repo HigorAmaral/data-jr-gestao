@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { showConfirm } from './UiDialogHost';
 import {
   Cpu,
   Plus,
@@ -119,7 +120,7 @@ export default function ProductsView() {
   }
 
   async function deleteProduct(id) {
-    if (!window.confirm('Excluir este produto e toda a sua receita de peças?')) return;
+    if (!(await showConfirm('Excluir este produto e toda a sua receita de peças?'))) return;
     await apiFetch(`/api/products/${id}`, { method: 'DELETE' });
     await loadProducts();
   }
@@ -236,7 +237,7 @@ export default function ProductsView() {
   }
 
   async function deletePart(partId) {
-    if (!selectedProduct || !window.confirm('Remover esta peça da receita?')) return;
+    if (!selectedProduct || !(await showConfirm('Remover esta peça da receita?'))) return;
     await apiFetch(`/api/products/${selectedProduct.id}/parts/${partId}`, {
       method: 'DELETE',
     });

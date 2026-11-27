@@ -85,6 +85,63 @@
   box-shadow: 0 20px 40px -12px rgba(9, 52, 20, 0.22), 0 4px 12px -2px rgba(0, 0, 0, 0.06);
 }
 
+.ui-dialog-backdrop {
+  background: rgba(9, 25, 14, 0.48);
+  backdrop-filter: blur(4px);
+  animation: fadeInBackdrop 0.16s ease-out;
+}
+
+.ui-dialog-card {
+  animation: dialogPop 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes fadeInBackdrop {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dialogPop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Kanban Drag & Drop */
+.kanban-card {
+  cursor: grab;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+}
+
+.kanban-card:active {
+  cursor: grabbing;
+}
+
+.kanban-card-dragging {
+  opacity: 0.45;
+  transform: scale(0.97);
+  border-color: #76b800 !important;
+}
+
+.kanban-col-over {
+  background-color: #f3fae6 !important;
+  border-color: #76b800 !important;
+  box-shadow: 0 0 0 2px rgba(118, 184, 0, 0.28) !important;
+}
+
+html.dark .kanban-col-over {
+  background-color: #193121 !important;
+  border-color: #8fd119 !important;
+}
+
 /* Modo Escuro DATA Jr. */
 html.dark body {
   background-color: #0b140e;
