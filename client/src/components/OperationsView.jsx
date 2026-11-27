@@ -663,7 +663,7 @@ export default function OperationsView() {
                   <option value="">Sem responsável atribuído</option>
                   {members.map((m) => (
                     <option key={m.id} value={String(m.id)}>
-                      {m.name} ({m.role})
+                      {m.name} {m.role_title ? `(${m.role_title})` : ''}
                     </option>
                   ))}
                 </select>

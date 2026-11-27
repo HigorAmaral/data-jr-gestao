@@ -19,7 +19,7 @@ router.get('/leads', async (req, res) => {
     const { rows } = await db.query(
       `SELECT l.*,
               COALESCE(NULLIF(l.assignee_name, ''), m.name, '') AS assignee_name,
-              COALESCE(m.role, '') AS assignee_role
+              COALESCE(m.role_title, '') AS assignee_role
        FROM crm_leads l
        LEFT JOIN members m ON m.id = l.assignee_member_id
        ORDER BY l.id DESC`
