@@ -303,13 +303,12 @@ async function ensureSchemaAndSeed() {
   const existingMembers = await db.queryOne('SELECT COUNT(*) AS cnt FROM members');
   if (Number(existingMembers.cnt) === 0) {
     const initialMembers = [
-      ['Cofundador / Diretor Financeiro', 'Cofundador & Diretor Financeiro', 'Diretoria Financeira', 'IFC Campus Araquari', 'ej.datajunior@gmail.com', 'Ativo', 0, 160, true, 'Responsável pelas planilhas automatizadas de controle financeiro mensal/anual e identidade da marca.'],
-      ['Daniel Santos Hinsching', 'Cofundador / Diretoria', 'Presidência & Institucional', 'IFC Campus Araquari', '', 'Ativo', 0, 160, true, 'Articulação institucional com NIT/PROEPPI e validação de encaminhamentos.'],
-      ['Higor do Amaral Fritz', 'Membro Fundador', 'Tecnologia & Software', 'IFC Campus Araquari', '', 'Ativo', 0, 160, true, 'Desenvolvimento de sistemas e automação.'],
-      ['Jonatas Silva Peraza', 'Membro Fundador', 'Tecnologia & Dados', 'IFC Campus Araquari', '', 'Ativo', 0, 160, true, 'Desenvolvimento de soluções para o setor agropecuário.'],
-      ['Matheus Vidal Zenere', 'Membro Fundador', 'Design & Projetos', 'IFC Campus Araquari', '', 'Ativo', 0, 160, true, 'Revisão de materiais de pitch e identidade visual.'],
-      ['Mikael A. Amaral', 'Membro Fundador', 'Automação & IoT', 'IFC Campus Araquari', '', 'Ativo', 0, 160, true, 'Automação e tecnologia agrícola.'],
-      ['Sara Kozoski', 'Membro Fundador', 'Operações & Gestão', 'IFC Campus Araquari', '', 'Ativo', 0, 160, true, 'Estruturação administrativa e processos internos.'],
+      ['Daniel Santos Hinsching', 'Presidente', 'Presidência & Institucional', 'IFC Campus Araquari', '', 'Ativo', 0, 160, true, 'Presidência e articulação institucional com NIT/PROEPPI e parceiros.'],
+      ['Jonatas Silva Peraza', 'Gerente Financeiro', 'Diretoria Financeira', 'IFC Campus Araquari', 'ej.datajunior@gmail.com', 'Ativo', 0, 160, true, 'Gestão financeira, fluxo de caixa, contratos e notas fiscais da DATA Jr.'],
+      ['Higor do Amaral Fritz', 'Gerente de Comunicação', 'Comunicação & Marketing', 'IFC Campus Araquari', '', 'Ativo', 0, 160, true, 'Comunicação institucional, sistemas, marca e relacionamento.'],
+      ['Matheus Vidal Zenere', 'Diretoria de Projetos', 'Projetos & Design', 'IFC Campus Araquari', '', 'Ativo', 0, 160, true, 'Coordenação de projetos, entregas técnicas e identidade visual.'],
+      ['Mikael A. Amaral', 'Diretor de Mercado', 'Mercado & Comercial', 'IFC Campus Araquari', '', 'Ativo', 0, 160, true, 'Prospecção comercial, CRM, propostas e parcerias no agro.'],
+      ['Sara Kozoski', 'Diretoria de Recursos Humanos', 'Recursos Humanos', 'IFC Campus Araquari', '', 'Ativo', 0, 160, true, 'Gestão de pessoas, horas dedicadas e processos internos da EJ.'],
     ];
 
     for (const m of initialMembers) {
@@ -468,6 +467,26 @@ async function ensureSchemaAndSeed() {
         ]
       );
     }
+  }
+
+  // Garante ConsuPEJ cadastrada como empresa parceira em Prestadores Externos
+  const existingConsupej = await db.queryOne(
+    "SELECT id FROM providers WHERE LOWER(name) LIKE '%consupej%'"
+  );
+  if (!existingConsupej) {
+    await db.query(
+      `INSERT INTO providers (name, document, service_type, email, phone, status, notes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        'ConsuPEJ - Consultoria Agropecuária',
+        '34.935.339/0001-00',
+        'Parceira / Intermediação & Consultoria Agropecuária',
+        'consupej@gmail.com',
+        '',
+        'Ativo',
+        'Empresa Júnior parceira (IFC Campus Araquari • Sala C-211, Bloco C). Banco 403 Cora SCD • Ag. 0001 • Conta 1300173-2.',
+      ]
+    );
   }
 }
 
