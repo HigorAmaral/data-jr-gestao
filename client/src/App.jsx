@@ -25,6 +25,9 @@ import {
   Kanban,
   Sun,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
 } from 'lucide-react';
 import { apiFetch, formatBRL, getToken, setToken } from './api';
 import LoginView from './components/LoginView';
@@ -113,6 +116,14 @@ export default function App() {
   });
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('datajr_sidebar_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [darkMode, setDarkMode] = useState(() => {
     try {
       return localStorage.getItem('datajr_theme') === 'dark';
@@ -120,6 +131,14 @@ export default function App() {
       return false;
     }
   });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('datajr_sidebar_collapsed', String(sidebarCollapsed));
+    } catch {
+      // ignore storage errors
+    }
+  }, [sidebarCollapsed]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
@@ -293,6 +312,8 @@ export default function App() {
   }
 
   const currentNav = ALL_NAV_ITEMS.find((n) => n.id === activeTab) || ALL_NAV_ITEMS[0];
+  const currentGroup =
+    NAV_GROUPS.find((g) => g.items.some((item) => item.id === activeTab))?.group || 'Visão Geral';
   const initials = (user.name || 'DJ')
     .split(' ')
     .filter(Boolean)
@@ -300,116 +321,159 @@ export default function App() {
     .map((w) => w[0].toUpperCase())
     .join('');
 
-  const SidebarContent = ({ isMobile = false }) => (
-    <div className="flex flex-col justify-between h-full">
-      <div className="space-y-4">
-        {/* Topo da barra lateral: SOMENTE a logo */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex-1 bg-white rounded-2xl p-3 shadow-md flex items-center justify-center">
-            <img src="/logo-horizontal.png" alt="DATA Jr." className="h-8 object-contain" />
-          </div>
-          {isMobile && (
-            <button
-              onClick={() => setDrawerOpen(false)}
-              className="p-2 rounded-xl bg-white/10 text-white hover:bg-white/20"
-              aria-label="Fechar menu"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          )}
-        </div>
-
-        {/* Navegação agrupada */}
-        <nav className="space-y-3.5">
-          {NAV_GROUPS.map((section) => (
-            <div key={section.group}>
-              <p className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-200/60">
-                {section.group}
-              </p>
-              <div className="space-y-0.5">
-                {section.items.map((item) => {
-                  const Icon = item.icon;
-                  const active = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => navigateTo(item.id)}
-                      className={`group relative w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium transition-all duration-150 ${
-                        active
-                          ? 'bg-white/15 text-white font-semibold shadow-sm backdrop-blur-sm'
-                          : 'text-emerald-100/80 hover:bg-white/10 hover:text-white'
-                      }`}
-                    >
-                      {active && (
-                        <span className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full bg-sprout" />
-                      )}
-                      <span className="flex items-center gap-2.5">
-                        <span
-                          className={`p-1.5 rounded-lg transition-colors ${
-                            active
-                              ? 'bg-sprout text-forest-dark'
-                              : 'bg-white/5 text-emerald-200 group-hover:bg-white/10 group-hover:text-white'
-                          }`}
-                        >
-                          <Icon className="w-4 h-4 shrink-0" />
-                        </span>
-                        <span className="truncate">{item.label}</span>
-                      </span>
-
-                      {item.badge ? (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sprout/20 text-sprout border border-sprout/30">
-                          {item.badge}
-                        </span>
-                      ) : (
-                        active && <ChevronRight className="w-3.5 h-3.5 text-sprout shrink-0" />
-                      )}
-                    </button>
-                  );
-                })}
+  const SidebarContent = ({ isMobile = false }) => {
+    const compact = sidebarCollapsed && !isMobile;
+    return (
+      <div className="flex flex-col justify-between h-full">
+        <div className="space-y-4">
+          {/* Topo da barra lateral: logo + botão recolher */}
+          <div className={`flex items-center ${compact ? 'flex-col gap-2' : 'justify-between gap-2'}`}>
+            {compact ? (
+              <div
+                className="w-10 h-10 bg-white rounded-2xl shadow-md flex items-center justify-center font-extrabold text-forest text-xs tracking-tight"
+                title="DATA Jr."
+              >
+                DJ
               </div>
-            </div>
-          ))}
-        </nav>
-      </div>
+            ) : (
+              <div className="flex-1 bg-white rounded-2xl p-2.5 shadow-md flex items-center justify-center">
+                <img src="/logo-horizontal.png" alt="DATA Jr." className="h-8 object-contain" />
+              </div>
+            )}
 
-      {/* Rodapé institucional e perfil */}
-      <div className="space-y-2.5 pt-3 border-t border-white/10 mt-4">
-        <div className="bg-black/20 border border-white/10 rounded-xl p-2.5 text-[11px] text-emerald-100/90">
-          <div className="flex items-center gap-1.5 font-semibold text-white">
-            <ShieldCheck className="w-3.5 h-3.5 text-sprout" />
-            Resolução IFC nº 63/2021
+            {isMobile ? (
+              <button
+                onClick={() => setDrawerOpen(false)}
+                className="p-2 rounded-xl bg-white/10 text-white hover:bg-white/20"
+                aria-label="Fechar menu"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            ) : (
+              <button
+                onClick={() => setSidebarCollapsed((prev) => !prev)}
+                className="p-2 rounded-xl bg-white/10 text-emerald-100 hover:bg-white/20 hover:text-white transition shrink-0"
+                title={compact ? 'Expandir barra lateral' : 'Recolher barra lateral'}
+                aria-label={compact ? 'Expandir barra lateral' : 'Recolher barra lateral'}
+              >
+                {compact ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+              </button>
+            )}
           </div>
-          <p className="mt-0.5 text-[10px] text-emerald-200/80 leading-snug">
-            Associação sem fins lucrativos • IFC Campus Araquari
-          </p>
+
+          {/* Navegação agrupada */}
+          <nav className="space-y-3.5">
+            {NAV_GROUPS.map((section) => (
+              <div key={section.group}>
+                {!compact && (
+                  <p className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-200/60">
+                    {section.group}
+                  </p>
+                )}
+                <div className="space-y-0.5">
+                  {section.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        onClick={() => navigateTo(item.id)}
+                        title={compact ? item.label : undefined}
+                        className={`group relative w-full flex items-center ${
+                          compact ? 'justify-center px-2 py-2' : 'justify-between px-3 py-2'
+                        } rounded-xl text-[13px] font-medium transition-all duration-150 ${
+                          active
+                            ? 'bg-white/15 text-white font-semibold shadow-sm backdrop-blur-sm'
+                            : 'text-emerald-100/80 hover:bg-white/10 hover:text-white'
+                        }`}
+                      >
+                        {active && (
+                          <span className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full bg-sprout" />
+                        )}
+                        <span className={`flex items-center ${compact ? '' : 'gap-2.5 min-w-0'}`}>
+                          <span
+                            className={`p-1.5 rounded-lg transition-colors ${
+                              active
+                                ? 'bg-sprout text-forest-dark'
+                                : 'bg-white/5 text-emerald-200 group-hover:bg-white/10 group-hover:text-white'
+                            }`}
+                          >
+                            <Icon className="w-4 h-4 shrink-0" />
+                          </span>
+                          {!compact && <span className="truncate">{item.label}</span>}
+                        </span>
+
+                        {!compact &&
+                          (item.badge ? (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sprout/20 text-sprout border border-sprout/30">
+                              {item.badge}
+                            </span>
+                          ) : (
+                            active && <ChevronRight className="w-3.5 h-3.5 text-sprout shrink-0" />
+                          ))}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </nav>
         </div>
 
-        <div className="flex items-center justify-between gap-2 bg-white/10 border border-white/10 rounded-2xl p-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-sprout text-forest-dark font-bold text-xs flex items-center justify-center shrink-0 shadow-sm">
-              {initials}
+        {/* Rodapé institucional e perfil */}
+        <div className="space-y-2.5 pt-3 border-t border-white/10 mt-4">
+          {!compact && (
+            <div className="bg-black/20 border border-white/10 rounded-xl p-2.5 text-[11px] text-emerald-100/90">
+              <div className="flex items-center gap-1.5 font-semibold text-white">
+                <ShieldCheck className="w-3.5 h-3.5 text-sprout" />
+                Resolução IFC nº 63/2021
+              </div>
+              <p className="mt-0.5 text-[10px] text-emerald-200/80 leading-snug">
+                Associação sem fins lucrativos • IFC Campus Araquari
+              </p>
             </div>
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-white truncate">{user.name}</p>
-              <p className="text-[10px] text-emerald-200/80 truncate">{user.email}</p>
-            </div>
-          </div>
-          <button
-            onClick={handleLogout}
-            title="Sair do sistema"
-            className="p-2 rounded-xl bg-white/5 hover:bg-rose-500/20 text-emerald-100 hover:text-rose-200 transition shrink-0"
+          )}
+
+          <div
+            className={`flex items-center ${
+              compact ? 'flex-col gap-2 p-1.5' : 'justify-between gap-2 p-2'
+            } bg-white/10 border border-white/10 rounded-2xl`}
           >
-            <LogOut className="w-4 h-4" />
-          </button>
+            <div className={`flex items-center ${compact ? '' : 'gap-2.5 min-w-0'}`}>
+              <div
+                className="w-8 h-8 rounded-xl bg-sprout text-forest-dark font-bold text-xs flex items-center justify-center shrink-0 shadow-sm"
+                title={`${user.name} (${user.email})`}
+              >
+                {initials}
+              </div>
+              {!compact && (
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-white truncate">{user.name}</p>
+                  <p className="text-[10px] text-emerald-200/80 truncate">{user.email}</p>
+                </div>
+              )}
+            </div>
+            <button
+              onClick={handleLogout}
+              title="Sair do sistema"
+              className="p-2 rounded-xl bg-white/5 hover:bg-rose-500/20 text-emerald-100 hover:text-rose-200 transition shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <div className="min-h-screen bg-[#F6F9F6] flex flex-col lg:flex-row">
       {/* Sidebar Desktop */}
-      <aside className="no-print hidden lg:flex lg:w-[275px] lg:sticky lg:top-0 lg:h-screen bg-gradient-to-b from-[#0C3F18] via-[#0E4B1D] to-[#07290F] text-white flex-col p-4 shrink-0 relative overflow-hidden shadow-xl">
+      <aside
+        className={`no-print hidden lg:flex ${
+          sidebarCollapsed ? 'lg:w-[76px] px-2.5 py-4' : 'lg:w-[275px] p-4'
+        } lg:sticky lg:top-0 lg:h-screen bg-gradient-to-b from-[#0C3F18] via-[#0E4B1D] to-[#07290F] text-white flex-col shrink-0 relative overflow-hidden shadow-xl transition-all duration-200`}
+      >
         <div className="pointer-events-none absolute -top-24 -right-24 w-56 h-56 rounded-full bg-sprout/15 blur-3xl" />
         <div className="pointer-events-none absolute bottom-12 -left-20 w-44 h-44 rounded-full bg-sprout/10 blur-3xl" />
         <div className="relative z-10 h-full overflow-y-auto no-scrollbar">
@@ -443,16 +507,60 @@ export default function App() {
               <Menu className="w-5 h-5" />
             </button>
             <div className="min-w-0">
-              <h1 className="text-base sm:text-xl font-bold text-slate-800 truncate">
+              <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
+                <span className="text-forest">{currentGroup}</span>
+                <span>›</span>
+                <span className="truncate">{currentNav.label}</span>
+              </div>
+              <h1 className="text-base sm:text-xl font-bold text-slate-800 truncate leading-tight">
                 {currentNav.label}
               </h1>
-              <p className="hidden sm:block text-xs text-slate-500 truncate">
-                DATA Jr. — Desenvolvimento de Automação e Tecnologia Agrícola
-              </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <div className="relative">
+              <button
+                onClick={() => setQuickAddOpen((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 bg-forest hover:bg-forest-dark text-white px-3 py-1.5 rounded-xl text-xs font-semibold shadow-xs transition"
+                title="Atalho rápido para criar registros"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Novo</span>
+              </button>
+              {quickAddOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setQuickAddOpen(false)} />
+                  <div className="bell-popover absolute right-0 mt-2 w-56 bg-white rounded-2xl border border-emerald-100 z-50 p-1.5 text-xs">
+                    <p className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Acesso Rápido
+                    </p>
+                    {[
+                      { tab: 'transactions', label: 'Lançamento Financeiro', icon: ArrowLeftRight },
+                      { tab: 'proposals', label: 'Orçamento / Proposta', icon: FileCheck2 },
+                      { tab: 'billing', label: 'Nota Fiscal / Contrato', icon: Receipt },
+                      { tab: 'operations', label: 'Lead CRM / Estação', icon: Kanban },
+                      { tab: 'stock', label: 'Componente no Estoque', icon: Boxes },
+                    ].map((qa) => {
+                      const QIcon = qa.icon;
+                      return (
+                        <button
+                          key={qa.tab}
+                          onClick={() => {
+                            setQuickAddOpen(false);
+                            navigateTo(qa.tab);
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-slate-700 hover:bg-[#F6F9F6] hover:text-forest font-medium transition"
+                        >
+                          <QIcon className="w-3.5 h-3.5 text-forest" />
+                          {qa.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
             <button
               onClick={() => setDarkMode((prev) => !prev)}
               className="p-2 rounded-xl border border-emerald-100 bg-[#F6F9F6] text-forest hover:bg-sprout-light transition"

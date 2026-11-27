@@ -72,6 +72,10 @@ export default function OperationsView() {
   const [unitForm, setUnitForm] = useState(EMPTY_UNIT);
   const [draggedLeadId, setDraggedLeadId] = useState(null);
   const [dragOverStage, setDragOverStage] = useState(null);
+  const [selectedLeadId, setSelectedLeadId] = useState(null);
+  const [drawerNotes, setDrawerNotes] = useState('');
+  const [drawerNextAction, setDrawerNextAction] = useState('');
+  const [savingDrawer, setSavingDrawer] = useState(false);
 
   async function loadAll() {
     setLoading(true);
@@ -160,7 +164,34 @@ export default function OperationsView() {
   async function deleteLead(id) {
     if (!(await showConfirm('Remover este lead do CRM?'))) return;
     await apiFetch(`/api/crm/leads/${id}`, { method: 'DELETE' });
+    if (selectedLeadId === id) setSelectedLeadId(null);
     await loadAll();
+  }
+
+  function openLeadDrawer(lead) {
+    setSelectedLeadId(lead.id);
+    setDrawerNotes(lead.notes || '');
+    setDrawerNextAction(lead.next_action || '');
+  }
+
+  async function saveDrawerDetails(e) {
+    e.preventDefault();
+    const current = leads.find((l) => l.id === selectedLeadId);
+    if (!current) return;
+    setSavingDrawer(true);
+    try {
+      await apiFetch(`/api/crm/leads/${current.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          ...current,
+          next_action: drawerNextAction,
+          notes: drawerNotes,
+        }),
+      });
+      await loadAll();
+    } finally {
+      setSavingDrawer(false);
+    }
   }
 
   // --- Estações em Campo ---
@@ -332,9 +363,13 @@ export default function OperationsView() {
                         setDraggedLeadId(null);
                         setDragOverStage(null);
                       }}
-                      className={`kanban-card p-3 rounded-xl bg-[#F6F9F6] border border-emerald-50 text-xs space-y-1.5 ${
-                        draggedLeadId === l.id ? 'kanban-card-dragging' : ''
-                      }`}
+                      onClick={(e) => {
+                        if (e.target.closest('button, select, option')) return;
+                        openLeadDrawer(l);
+                      }}
+                      className={`kanban-card p-3 rounded-xl bg-[#F6F9F6] border text-xs space-y-1.5 ${
+                        selectedLeadId === l.id ? 'border-forest ring-2 ring-sprout/40' : 'border-emerald-50'
+                      } ${draggedLeadId === l.id ? 'kanban-card-dragging' : ''}`}
                     >
                       <div className="flex items-start justify-between gap-1">
                         <div className="min-w-0">
@@ -790,6 +825,148 @@ export default function OperationsView() {
           </div>
         </div>
       )}
+
+      {/* Drawer Lateral Estilo GitHub Projects */}
+      {(() => {
+        const selectedLead = leads.find((l) => l.id === selectedLeadId);
+        if (!selectedLead) return null;
+        return (
+          <div className="fixed inset-0 z-50 flex justify-end">
+            <div
+              className="fixed inset-0 bg-black/35 backdrop-blur-[2px]"
+              onClick={() => setSelectedLeadId(null)}
+            />
+            <aside className="relative z-10 w-full max-w-md bg-white h-full shadow-2xl border-l border-emerald-100 flex flex-col justify-between overflow-y-auto">
+              <div className="p-5 sm:p-6 space-y-5">
+                <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-mono font-bold text-slate-400">#{selectedLead.id}</span>
+                      <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-sprout-light text-forest">
+                        {selectedLead.stage}
+                      </span>
+                    </div>
+                    <h3 className="text-base font-bold text-slate-800 mt-1 leading-snug">
+                      {selectedLead.name}
+                    </h3>
+                    {(selectedLead.property_name || selectedLead.crop_type) && (
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {selectedLead.property_name}
+                        {selectedLead.crop_type ? ` • ${selectedLead.crop_type}` : ''}
+                        {selectedLead.city ? ` • ${selectedLead.city}` : ''}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => setSelectedLeadId(null)}
+                    className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                    aria-label="Fechar detalhes"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                {/* Etapa & Responsável */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <label className="block font-semibold text-slate-500 mb-1">Etapa do Funil</label>
+                    <select
+                      value={selectedLead.stage}
+                      onChange={(e) => moveLeadToStage(selectedLead.id, e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 font-semibold text-forest"
+                    >
+                      {STAGES.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-500 mb-1">Responsável</label>
+                    <select
+                      value={selectedLead.assignee_member_id ? String(selectedLead.assignee_member_id) : ''}
+                      onChange={(e) => assignLead(selectedLead.id, e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 font-medium text-slate-700"
+                    >
+                      <option value="">Sem responsável</option>
+                      {members.map((m) => (
+                        <option key={m.id} value={String(m.id)}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Informações Comerciais */}
+                <div className="grid grid-cols-2 gap-3 text-xs bg-[#F6F9F6] rounded-2xl p-3.5 border border-emerald-100">
+                  <div>
+                    <span className="text-[11px] text-slate-500 block">Valor Estimado</span>
+                    <strong className="text-sm font-bold text-forest">
+                      {formatBRL(selectedLead.estimated_value || 0)}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-[11px] text-slate-500 block">Telefone / WhatsApp</span>
+                    <strong className="text-slate-800">{selectedLead.phone || 'Não informado'}</strong>
+                  </div>
+                </div>
+
+                {/* Formulário Rápido de Próxima Ação & Notas */}
+                <form onSubmit={saveDrawerDetails} className="space-y-3 text-xs">
+                  <div>
+                    <label className="block font-semibold text-slate-600 mb-1">Próxima Ação</label>
+                    <input
+                      type="text"
+                      value={drawerNextAction}
+                      onChange={(e) => setDrawerNextAction(e.target.value)}
+                      placeholder="Ex.: Enviar proposta técnica, agendar visita..."
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-600 mb-1">
+                      Notas e Histórico da Negociação
+                    </label>
+                    <textarea
+                      rows="5"
+                      value={drawerNotes}
+                      onChange={(e) => setDrawerNotes(e.target.value)}
+                      placeholder="Anote detalhes da propriedade, sinal 2G, necessidades do produtor..."
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={savingDrawer}
+                    className="w-full py-2.5 rounded-xl bg-forest text-white font-semibold hover:bg-forest-dark disabled:opacity-50 transition"
+                  >
+                    {savingDrawer ? 'Salvando...' : 'Salvar Alterações'}
+                  </button>
+                </form>
+              </div>
+
+              <div className="p-4 border-t border-slate-100 bg-slate-50 flex items-center justify-between gap-2 text-xs">
+                <button
+                  onClick={() => {
+                    window.location.hash = '#proposals';
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-sprout-light text-forest font-semibold hover:bg-sprout/40 transition"
+                >
+                  Ir para Propostas →
+                </button>
+                <button
+                  onClick={() => deleteLead(selectedLead.id)}
+                  className="px-3.5 py-2 rounded-xl text-rose-600 hover:bg-rose-50 font-semibold transition"
+                >
+                  Excluir Lead
+                </button>
+              </div>
+            </aside>
+          </div>
+        );
+      })()}
     </div>
   );
 }
