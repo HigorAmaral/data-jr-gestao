@@ -1,10 +1,10 @@
 const express = require('express');
 const db = require('../db');
-const { authMiddleware } = require('../auth');
+const { authMiddleware, requireRole, blockReadOnly } = require('../auth');
 const { logAudit } = require('../audit');
 
 const router = express.Router();
-router.use(authMiddleware);
+router.use(authMiddleware, blockReadOnly);
 
 // ---------------- NOTAS FISCAIS ----------------
 router.get('/invoices', async (req, res) => {

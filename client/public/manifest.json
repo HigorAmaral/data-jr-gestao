@@ -1,0 +1,21 @@
+{
+  "name": "DATA Jr. — Gestão Financeira e Administrativa",
+  "short_name": "DATA Jr.",
+  "description": "Sistema de Gestão Financeira, Operacional e Administrativa da DATA Jr. (IFC Campus Araquari).",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F6F9F6",
+  "theme_color": "#0E4B1D",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/logo-icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

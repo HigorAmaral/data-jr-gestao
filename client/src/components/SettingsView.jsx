@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { KeyRound, UserPlus, Users, CheckCircle2, AlertCircle, History, Download } from 'lucide-react';
+import { KeyRound, UserPlus, Users, CheckCircle2, AlertCircle, History, Download, Upload } from 'lucide-react';
 import { apiFetch, formatDateBR, getToken } from '../api';
 
 export default function SettingsView({ user }) {
@@ -170,7 +170,8 @@ export default function SettingsView({ user }) {
                 >
                   <option value="diretoria">Diretoria</option>
                   <option value="admin">Administrador</option>
-                  <option value="membro">Membro</option>
+                  <option value="membro">Membro (Operacional)</option>
+                  <option value="orientador">Orientador IFC (Somente Leitura)</option>
                 </select>
               </div>
             </div>
@@ -268,8 +269,34 @@ export default function SettingsView({ user }) {
               Registro de Auditoria & Transparência (IFC 63/2021)
             </h3>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] text-slate-400">Últimas 50 ações</span>
+            <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl border border-forest text-forest hover:bg-sprout-light/40 transition">
+              <Upload className="w-3.5 h-3.5" />
+              Restaurar Backup
+              <input
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  try {
+                    const parsed = JSON.parse(await file.text());
+                    const res = await apiFetch('/api/audit/restore', {
+                      method: 'POST',
+                      body: JSON.stringify({ data: parsed.data || parsed }),
+                    });
+                    alert(`Backup restaurado com sucesso! ${res.restoredRows} registro(s) importado(s).`);
+                    await loadUsers();
+                  } catch (err) {
+                    alert(err.message);
+                  } finally {
+                    e.target.value = '';
+                  }
+                }}
+              />
+            </label>
             <button
               onClick={async () => {
                 const res = await fetch('/api/audit/backup', {

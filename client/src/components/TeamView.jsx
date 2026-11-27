@@ -1,6 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, UserCheck, GraduationCap, Building2, Edit3, Trash2, X } from 'lucide-react';
-import { apiFetch } from '../api';
+import {
+  Plus,
+  UserCheck,
+  Clock,
+  Building2,
+  Edit3,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { apiFetch, formatDateBR } from '../api';
 
 const EMPTY_MEMBER = {
   name: '',
@@ -18,17 +26,34 @@ const EMPTY_MEMBER = {
 export default function TeamView() {
   const [members, setMembers] = useState([]);
   const [contacts, setContacts] = useState([]);
+  const [hoursLogs, setHoursLogs] = useState([]);
+  const [totalTeamHours, setTotalTeamHours] = useState(0);
   const [loading, setLoading] = useState(true);
+
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY_MEMBER);
 
+  const [hourForm, setHourForm] = useState({
+    member_id: '',
+    work_date: new Date().toISOString().slice(0, 10),
+    hours: '2',
+    activity: '',
+    project_name: 'Micro Estação de Monitoramento',
+  });
+
   async function loadData() {
     setLoading(true);
     try {
-      const res = await apiFetch('/api/members');
-      setMembers(res.members);
-      setContacts(res.institutionalContacts || []);
+      const [mRes, hRes] = await Promise.all([apiFetch('/api/members'), apiFetch('/api/hours')]);
+      const mems = mRes.members || [];
+      setMembers(mems);
+      setContacts(mRes.institutionalContacts || []);
+      setHoursLogs(hRes.logs || []);
+      setTotalTeamHours(hRes.totalHours || 0);
+      if (mems.length > 0 && !hourForm.member_id) {
+        setHourForm((prev) => ({ ...prev, member_id: String(mems[0].id) }));
+      }
     } finally {
       setLoading(false);
     }
@@ -78,13 +103,29 @@ export default function TeamView() {
     await loadData();
   }
 
+  async function handleAddHour(e) {
+    e.preventDefault();
+    if (!hourForm.member_id || !hourForm.activity) return;
+    await apiFetch('/api/hours', {
+      method: 'POST',
+      body: JSON.stringify(hourForm),
+    });
+    setHourForm((prev) => ({ ...prev, activity: '', hours: '2' }));
+    await loadData();
+  }
+
+  async function handleDeleteHour(id) {
+    await apiFetch(`/api/hours/${id}`, { method: 'DELETE' });
+    await loadData();
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="font-bold text-slate-800">Equipe DATA Jr. & Estágio Curricular</h3>
+          <h3 className="font-bold text-slate-800">Equipe DATA Jr. & Registro de Horas</h3>
           <p className="text-xs text-slate-500">
-            Atuação voluntária/formativa sem remuneração, válida como estágio curricular obrigatório não remunerado (Resolução IFC nº 63/2021).
+            Atuação voluntária e formativa sem remuneração (Resolução IFC nº 63/2021) com registro de horas dedicadas por projeto e diretoria.
           </p>
         </div>
         <button
@@ -96,6 +137,7 @@ export default function TeamView() {
         </button>
       </div>
 
+      {/* Cards de Membros */}
       {loading ? (
         <div className="text-sm text-slate-500 p-6">Carregando equipe...</div>
       ) : (
@@ -141,8 +183,8 @@ export default function TeamView() {
                 <div className="mt-4 pt-3 border-t border-slate-100">
                   <div className="flex items-center justify-between text-[11px] text-slate-600 mb-1">
                     <span className="flex items-center gap-1 font-medium">
-                      <GraduationCap className="w-3.5 h-3.5 text-forest" />
-                      Estágio Curricular (Não Remunerado)
+                      <Clock className="w-3.5 h-3.5 text-forest" />
+                      Horas Dedicadas à EJ
                     </span>
                     <span className="font-semibold">
                       {m.internship_hours}h / {m.internship_target}h
@@ -157,6 +199,132 @@ export default function TeamView() {
           })}
         </div>
       )}
+
+      {/* Registro de Horas Trabalhadas */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm p-5">
+          <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2 mb-1">
+            <Clock className="w-4 h-4 text-forest" />
+            Lançar Horas na DATA Jr.
+          </h3>
+          <p className="text-xs text-slate-500 mb-4">
+            Total acumulado da equipe: <strong className="text-forest">{totalTeamHours}h</strong>
+          </p>
+
+          <form onSubmit={handleAddHour} className="space-y-3 text-xs">
+            <div>
+              <label className="block font-medium text-slate-600 mb-1">Membro</label>
+              <select
+                required
+                value={hourForm.member_id}
+                onChange={(e) => setHourForm({ ...hourForm, member_id: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2"
+              >
+                {members.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Data</label>
+                <input
+                  type="date"
+                  required
+                  value={hourForm.work_date}
+                  onChange={(e) => setHourForm({ ...hourForm, work_date: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Horas</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  required
+                  value={hourForm.hours}
+                  onChange={(e) => setHourForm({ ...hourForm, hours: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block font-medium text-slate-600 mb-1">Projeto / Área</label>
+              <input
+                type="text"
+                value={hourForm.project_name}
+                onChange={(e) => setHourForm({ ...hourForm, project_name: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-600 mb-1">Atividade realizada</label>
+              <input
+                type="text"
+                required
+                placeholder="Ex.: Montagem da estação / Planilha / Reunião NuVaBo"
+                value={hourForm.activity}
+                onChange={(e) => setHourForm({ ...hourForm, activity: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full bg-forest hover:bg-forest-dark text-white font-semibold py-2.5 rounded-xl transition"
+            >
+              Registrar Horas
+            </button>
+          </form>
+        </div>
+
+        <div className="lg:col-span-2 bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-100">
+            <h3 className="font-bold text-slate-800 text-sm">Histórico de Atividades & Horas</h3>
+          </div>
+          <div className="overflow-x-auto max-h-80">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#F6F9F6] text-slate-600 uppercase text-[11px]">
+                <tr>
+                  <th className="px-4 py-2.5">Data</th>
+                  <th className="px-4 py-2.5">Membro</th>
+                  <th className="px-4 py-2.5">Atividade / Projeto</th>
+                  <th className="px-3 py-2.5 text-right">Horas</th>
+                  <th className="px-3 py-2.5"></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {hoursLogs.length === 0 ? (
+                  <tr>
+                    <td colSpan="5" className="px-4 py-8 text-center text-slate-400">
+                      Nenhuma hora lançada ainda. Use o formulário ao lado para registrar.
+                    </td>
+                  </tr>
+                ) : (
+                  hoursLogs.map((h) => (
+                    <tr key={h.id}>
+                      <td className="px-4 py-2.5 whitespace-nowrap text-slate-500">{formatDateBR(h.work_date)}</td>
+                      <td className="px-4 py-2.5 font-semibold text-slate-800">{h.member_name}</td>
+                      <td className="px-4 py-2.5">
+                        <p className="text-slate-700">{h.activity}</p>
+                        {h.project_name && <p className="text-[11px] text-forest">{h.project_name}</p>}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-bold text-forest">{h.hours}h</td>
+                      <td className="px-3 py-2.5 text-right">
+                        <button onClick={() => handleDeleteHour(h.id)} className="text-slate-400 hover:text-red-600">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
 
       {/* Apoio Institucional IFC e Mentoria NuVaBo */}
       <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm p-6">
@@ -228,7 +396,7 @@ export default function TeamView() {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Horas Estágio Cumpridas</label>
+                  <label className="block font-medium text-slate-600 mb-1">Horas Dedicadas</label>
                   <input
                     type="number"
                     min="0"

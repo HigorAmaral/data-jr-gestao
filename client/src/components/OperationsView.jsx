@@ -1,0 +1,598 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Kanban,
+  Radio,
+  Plus,
+  ChevronLeft,
+  ChevronRight,
+  Edit3,
+  Trash2,
+  X,
+  Phone,
+  MapPin,
+  Cpu,
+} from 'lucide-react';
+import { apiFetch, formatBRL, formatDateBR } from '../api';
+
+const STAGES = ['Lead', 'Visita Técnica', 'Proposta', 'Contrato', 'Instalado'];
+
+const EMPTY_LEAD = {
+  name: '',
+  phone: '',
+  property_name: '',
+  crop_type: '',
+  city: '',
+  stage: 'Lead',
+  estimated_value: '',
+  next_action: '',
+  notes: '',
+};
+
+const EMPTY_UNIT = {
+  serial_code: '',
+  product_id: '',
+  client_name: '',
+  location_desc: '',
+  sim_carrier: '',
+  sim_number: '',
+  firmware_version: 'v1.0.0',
+  installed_at: '',
+  warranty_until: '',
+  status: 'Ativa',
+  maintenance_log: '',
+};
+
+export default function OperationsView() {
+  const [subTab, setSubTab] = useState('crm');
+  const [leads, setLeads] = useState([]);
+  const [units, setUnits] = useState([]);
+  const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const [leadModal, setLeadModal] = useState(false);
+  const [editingLeadId, setEditingLeadId] = useState(null);
+  const [leadForm, setLeadForm] = useState(EMPTY_LEAD);
+
+  const [unitModal, setUnitModal] = useState(false);
+  const [editingUnitId, setEditingUnitId] = useState(null);
+  const [unitForm, setUnitForm] = useState(EMPTY_UNIT);
+
+  async function loadAll() {
+    setLoading(true);
+    try {
+      const [lRes, uRes, pRes] = await Promise.all([
+        apiFetch('/api/crm/leads'),
+        apiFetch('/api/crm/units'),
+        apiFetch('/api/products'),
+      ]);
+      setLeads(lRes.leads || []);
+      setUnits(uRes.units || []);
+      setProducts(pRes.products || []);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadAll();
+  }, []);
+
+  // --- Leads CRM ---
+  async function saveLead(e) {
+    e.preventDefault();
+    const payload = { ...leadForm, estimated_value: Number(leadForm.estimated_value || 0) };
+    if (editingLeadId) {
+      await apiFetch(`/api/crm/leads/${editingLeadId}`, { method: 'PUT', body: JSON.stringify(payload) });
+    } else {
+      await apiFetch('/api/crm/leads', { method: 'POST', body: JSON.stringify(payload) });
+    }
+    setLeadModal(false);
+    await loadAll();
+  }
+
+  async function moveLead(lead, dir) {
+    const idx = STAGES.indexOf(lead.stage);
+    const next = STAGES[idx + dir];
+    if (!next) return;
+    await apiFetch(`/api/crm/leads/${lead.id}/stage`, {
+      method: 'PATCH',
+      body: JSON.stringify({ stage: next }),
+    });
+    await loadAll();
+  }
+
+  async function deleteLead(id) {
+    if (!window.confirm('Remover este lead do CRM?')) return;
+    await apiFetch(`/api/crm/leads/${id}`, { method: 'DELETE' });
+    await loadAll();
+  }
+
+  // --- Estações em Campo ---
+  async function saveUnit(e) {
+    e.preventDefault();
+    if (editingUnitId) {
+      await apiFetch(`/api/crm/units/${editingUnitId}`, { method: 'PUT', body: JSON.stringify(unitForm) });
+    } else {
+      await apiFetch('/api/crm/units', { method: 'POST', body: JSON.stringify(unitForm) });
+    }
+    setUnitModal(false);
+    await loadAll();
+  }
+
+  async function deleteUnit(id) {
+    if (!window.confirm('Remover esta estação em campo?')) return;
+    await apiFetch(`/api/crm/units/${id}`, { method: 'DELETE' });
+    await loadAll();
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex bg-white p-1 rounded-2xl border border-emerald-100 shadow-sm">
+          <button
+            onClick={() => setSubTab('crm')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${
+              subTab === 'crm' ? 'bg-forest text-white' : 'text-slate-600 hover:text-forest'
+            }`}
+          >
+            <Kanban className="w-4 h-4" />
+            Funil de Clientes CRM ({leads.length})
+          </button>
+          <button
+            onClick={() => setSubTab('units')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${
+              subTab === 'units' ? 'bg-forest text-white' : 'text-slate-600 hover:text-forest'
+            }`}
+          >
+            <Radio className="w-4 h-4" />
+            Estações em Campo ({units.length})
+          </button>
+        </div>
+
+        <button
+          onClick={() => {
+            if (subTab === 'crm') {
+              setEditingLeadId(null);
+              setLeadForm(EMPTY_LEAD);
+              setLeadModal(true);
+            } else {
+              setEditingUnitId(null);
+              setUnitForm({
+                ...EMPTY_UNIT,
+                product_id: products[0]?.id ? String(products[0].id) : '',
+              });
+              setUnitModal(true);
+            }
+          }}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2.5 rounded-xl bg-forest text-white hover:bg-forest-dark transition"
+        >
+          <Plus className="w-4 h-4" />
+          {subTab === 'crm' ? 'Novo Lead / Produtor' : 'Nova Estação Instalada'}
+        </button>
+      </div>
+
+      {loading ? (
+        <div className="p-6 text-sm text-slate-500">Carregando operação agro...</div>
+      ) : subTab === 'crm' ? (
+        <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-4">
+          {STAGES.map((stage, sIdx) => {
+            const stageLeads = leads.filter((l) => l.stage === stage);
+            return (
+              <div
+                key={stage}
+                className="bg-white rounded-2xl border border-emerald-100 shadow-sm p-3.5 flex flex-col gap-3 min-h-[260px]"
+              >
+                <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                  <span className="text-xs font-bold text-forest">{stage}</span>
+                  <span className="text-[10px] font-bold bg-sprout-light text-forest px-2 py-0.5 rounded-full">
+                    {stageLeads.length}
+                  </span>
+                </div>
+
+                <div className="space-y-2.5">
+                  {stageLeads.map((l) => (
+                    <div key={l.id} className="p-3 rounded-xl bg-[#F6F9F6] border border-emerald-50 text-xs space-y-1.5">
+                      <div className="flex items-start justify-between gap-1">
+                        <p className="font-bold text-slate-800 leading-tight">{l.name}</p>
+                        <div className="flex gap-1 shrink-0">
+                          <button
+                            onClick={() => {
+                              setEditingLeadId(l.id);
+                              setLeadForm({
+                                name: l.name,
+                                phone: l.phone || '',
+                                property_name: l.property_name || '',
+                                crop_type: l.crop_type || '',
+                                city: l.city || '',
+                                stage: l.stage,
+                                estimated_value: String(l.estimated_value || ''),
+                                next_action: l.next_action || '',
+                                notes: l.notes || '',
+                              });
+                              setLeadModal(true);
+                            }}
+                            className="text-slate-400 hover:text-forest"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button onClick={() => deleteLead(l.id)} className="text-slate-400 hover:text-red-600">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      {(l.property_name || l.crop_type) && (
+                        <p className="text-[11px] text-slate-600">
+                          {l.property_name} {l.crop_type ? `• ${l.crop_type}` : ''}
+                        </p>
+                      )}
+                      {l.phone && (
+                        <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                          <Phone className="w-3 h-3" /> {l.phone}
+                        </p>
+                      )}
+                      {l.estimated_value > 0 && (
+                        <p className="font-bold text-forest">{formatBRL(l.estimated_value)}</p>
+                      )}
+                      <div className="flex items-center justify-between pt-1 border-t border-emerald-100/60">
+                        <button
+                          disabled={sIdx === 0}
+                          onClick={() => moveLead(l, -1)}
+                          className="p-1 rounded hover:bg-white disabled:opacity-30"
+                          title="Etapa anterior"
+                        >
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="text-[10px] text-slate-400 truncate max-w-[90px]">
+                          {l.next_action || 'Mover'}
+                        </span>
+                        <button
+                          disabled={sIdx === STAGES.length - 1}
+                          onClick={() => moveLead(l, 1)}
+                          className="p-1 rounded hover:bg-white disabled:opacity-30"
+                          title="Próxima etapa"
+                        >
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {units.length === 0 ? (
+            <div className="md:col-span-2 bg-white rounded-2xl border border-dashed border-emerald-200 p-8 text-center text-xs text-slate-500">
+              Nenhuma estação instalada registrada ainda. Clique em "Nova Estação Instalada" para controlar série, chip SIM e firmware.
+            </div>
+          ) : (
+            units.map((u) => (
+              <div key={u.id} className="bg-white rounded-2xl p-5 border border-emerald-100 shadow-sm space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-sprout-light text-forest font-mono">
+                        {u.serial_code}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          u.status === 'Ativa'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {u.status}
+                      </span>
+                    </div>
+                    <h4 className="font-bold text-slate-800 text-sm mt-2">{u.client_name}</h4>
+                    <p className="text-xs text-slate-500 flex items-center gap-1">
+                      <Cpu className="w-3.5 h-3.5 text-forest" /> {u.product_name || 'Estação DATA Jr.'} • FW {u.firmware_version}
+                    </p>
+                  </div>
+                  <div className="flex gap-1">
+                    <button
+                      onClick={() => {
+                        setEditingUnitId(u.id);
+                        setUnitForm({
+                          serial_code: u.serial_code,
+                          product_id: u.product_id ? String(u.product_id) : '',
+                          client_name: u.client_name,
+                          location_desc: u.location_desc || '',
+                          sim_carrier: u.sim_carrier || '',
+                          sim_number: u.sim_number || '',
+                          firmware_version: u.firmware_version || 'v1.0.0',
+                          installed_at: u.installed_at || '',
+                          warranty_until: u.warranty_until || '',
+                          status: u.status,
+                          maintenance_log: u.maintenance_log || '',
+                        });
+                        setUnitModal(true);
+                      }}
+                      className="p-1.5 text-slate-400 hover:text-forest"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+                    <button onClick={() => deleteUnit(u.id)} className="p-1.5 text-slate-400 hover:text-red-600">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-slate-100">
+                  <div>
+                    <span className="text-slate-400">Chip SIM / Operadora</span>
+                    <p className="font-medium text-slate-700">
+                      {u.sim_carrier || '—'} {u.sim_number ? `(${u.sim_number})` : ''}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Instalação / Garantia</span>
+                    <p className="font-medium text-slate-700">
+                      {formatDateBR(u.installed_at)} → {formatDateBR(u.warranty_until)}
+                    </p>
+                  </div>
+                </div>
+                {u.location_desc && (
+                  <p className="text-xs text-slate-500 flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-forest" /> {u.location_desc}
+                  </p>
+                )}
+                {u.maintenance_log && (
+                  <p className="text-xs bg-slate-50 p-2.5 rounded-xl text-slate-600">
+                    <strong>Log:</strong> {u.maintenance_log}
+                  </p>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* Modal Lead */}
+      {leadModal && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-bold text-slate-800">{editingLeadId ? 'Editar Lead' : 'Novo Lead CRM'}</h3>
+              <button onClick={() => setLeadModal(false)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={saveLead} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Nome do Produtor / Cliente</label>
+                <input
+                  type="text"
+                  required
+                  value={leadForm.name}
+                  onChange={(e) => setLeadForm({ ...leadForm, name: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Telefone / WhatsApp</label>
+                  <input
+                    type="text"
+                    value={leadForm.phone}
+                    onChange={(e) => setLeadForm({ ...leadForm, phone: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Etapa do Funil</label>
+                  <select
+                    value={leadForm.stage}
+                    onChange={(e) => setLeadForm({ ...leadForm, stage: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                  >
+                    {STAGES.map((s) => (
+                      <option key={s}>{s}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Propriedade / Sítio</label>
+                  <input
+                    type="text"
+                    value={leadForm.property_name}
+                    onChange={(e) => setLeadForm({ ...leadForm, property_name: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Cultura (ex.: Banana)</label>
+                  <input
+                    type="text"
+                    value={leadForm.crop_type}
+                    onChange={(e) => setLeadForm({ ...leadForm, crop_type: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Valor Estimado (R$)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={leadForm.estimated_value}
+                    onChange={(e) => setLeadForm({ ...leadForm, estimated_value: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Próxima Ação</label>
+                  <input
+                    type="text"
+                    placeholder="Ex.: Agendar visita"
+                    value={leadForm.next_action}
+                    onChange={(e) => setLeadForm({ ...leadForm, next_action: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setLeadModal(false)} className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600">
+                  Cancelar
+                </button>
+                <button type="submit" className="px-5 py-2 rounded-xl bg-forest text-white font-semibold">
+                  Salvar Lead
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Estação */}
+      {unitModal && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-bold text-slate-800">{editingUnitId ? 'Editar Estação' : 'Nova Estação em Campo'}</h3>
+              <button onClick={() => setUnitModal(false)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={saveUnit} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Código de Série</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="DATA-EST-001"
+                    value={unitForm.serial_code}
+                    onChange={(e) => setUnitForm({ ...unitForm, serial_code: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Status</label>
+                  <select
+                    value={unitForm.status}
+                    onChange={(e) => setUnitForm({ ...unitForm, status: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                  >
+                    <option>Ativa</option>
+                    <option>Em Manutenção</option>
+                    <option>Offline</option>
+                    <option>Recolhida</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Cliente</label>
+                  <input
+                    type="text"
+                    required
+                    value={unitForm.client_name}
+                    onChange={(e) => setUnitForm({ ...unitForm, client_name: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Modelo / Produto</label>
+                  <select
+                    value={unitForm.product_id}
+                    onChange={(e) => setUnitForm({ ...unitForm, product_id: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                  >
+                    <option value="">Outro</option>
+                    {products.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Operadora SIM</label>
+                  <input
+                    type="text"
+                    placeholder="Vivo / Claro"
+                    value={unitForm.sim_carrier}
+                    onChange={(e) => setUnitForm({ ...unitForm, sim_carrier: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Nº Chip SIM</label>
+                  <input
+                    type="text"
+                    value={unitForm.sim_number}
+                    onChange={(e) => setUnitForm({ ...unitForm, sim_number: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Firmware</label>
+                  <input
+                    type="text"
+                    value={unitForm.firmware_version}
+                    onChange={(e) => setUnitForm({ ...unitForm, firmware_version: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Data Instalação</label>
+                  <input
+                    type="date"
+                    value={unitForm.installed_at}
+                    onChange={(e) => setUnitForm({ ...unitForm, installed_at: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Garantia até</label>
+                  <input
+                    type="date"
+                    value={unitForm.warranty_until}
+                    onChange={(e) => setUnitForm({ ...unitForm, warranty_until: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Localização / Talhão</label>
+                <input
+                  type="text"
+                  value={unitForm.location_desc}
+                  onChange={(e) => setUnitForm({ ...unitForm, location_desc: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Log de Manutenção</label>
+                <textarea
+                  rows="2"
+                  value={unitForm.maintenance_log}
+                  onChange={(e) => setUnitForm({ ...unitForm, maintenance_log: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setUnitModal(false)} className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600">
+                  Cancelar
+                </button>
+                <button type="submit" className="px-5 py-2 rounded-xl bg-forest text-white font-semibold">
+                  Salvar Estação
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

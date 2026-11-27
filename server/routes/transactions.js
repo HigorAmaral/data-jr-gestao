@@ -1,10 +1,10 @@
 const express = require('express');
 const db = require('../db');
-const { authMiddleware } = require('../auth');
+const { authMiddleware, requireRole, blockReadOnly } = require('../auth');
 const { logAudit } = require('../audit');
 
 const router = express.Router();
-router.use(authMiddleware);
+router.use(authMiddleware, blockReadOnly);
 
 const FORBIDDEN_PATTERNS = [
   'pro-labore',
@@ -229,7 +229,16 @@ router.get('/export', async (req, res) => {
   }
 });
 
-router.post('/', async (req, res) => {
+function addMonthsIso(isoDate, monthsToAdd) {
+  const [y, m, d] = String(isoDate).slice(0, 10).split('-').map(Number);
+  const dt = new Date(y, (m - 1) + monthsToAdd, d || 1);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+router.post('/', requireRole('admin', 'diretoria'), async (req, res) => {
   try {
     const {
       tx_date,
@@ -242,6 +251,10 @@ router.post('/', async (req, res) => {
       project_id = null,
       external_provider = '',
       invoice_number = '',
+      due_date = '',
+      installments = 1,
+      attachment_name = '',
+      attachment_data = '',
       notes = '',
     } = req.body || {};
 
@@ -259,41 +272,82 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ error: 'Valor inválido.' });
     }
 
-    const created = await db.queryOne(
-      `INSERT INTO transactions
-        (tx_date, description, type, category, amount, status, payment_method, project_id, external_provider, invoice_number, notes)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-       RETURNING *`,
-      [
-        tx_date,
-        String(description).trim(),
-        type,
-        String(category).trim(),
-        numericAmount,
-        status,
-        payment_method,
-        project_id ? Number(project_id) : null,
-        external_provider,
-        invoice_number,
-        notes,
-      ]
-    );
+    const totalInstallments = Math.max(1, Math.min(12, Math.floor(Number(installments) || 1)));
+    const eachAmount = Number((numericAmount / totalInstallments).toFixed(2));
+    const createdList = [];
+
+    for (let i = 0; i < totalInstallments; i++) {
+      const partDate = i === 0 ? tx_date : addMonthsIso(tx_date, i);
+      const partDueDate = due_date ? (i === 0 ? due_date : addMonthsIso(due_date, i)) : partDate;
+      const partStatus = i === 0 ? status : 'pendente';
+      const partLabel = totalInstallments > 1 ? `${i + 1}/${totalInstallments}` : '';
+      const partDesc =
+        totalInstallments > 1
+          ? `${String(description).trim()} (${partLabel})`
+          : String(description).trim();
+
+      const created = await db.queryOne(
+        `INSERT INTO transactions
+          (tx_date, description, type, category, amount, status, payment_method, project_id, external_provider, invoice_number, due_date, installment_label, attachment_name, attachment_data, notes)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+         RETURNING *`,
+        [
+          partDate,
+          partDesc,
+          type,
+          String(category).trim(),
+          eachAmount,
+          partStatus,
+          payment_method,
+          project_id ? Number(project_id) : null,
+          external_provider,
+          invoice_number,
+          partDueDate,
+          partLabel,
+          i === 0 ? attachment_name : '',
+          i === 0 ? attachment_data : '',
+          notes,
+        ]
+      );
+      createdList.push({ ...created, amount: Number(created.amount) });
+    }
 
     await logAudit(
       req.user?.email,
       'Criar Lançamento',
       'Financeiro',
-      `${type.toUpperCase()} • ${String(description).trim()} • R$ ${numericAmount.toFixed(2)}`
+      `${type.toUpperCase()} • ${String(description).trim()} • R$ ${numericAmount.toFixed(2)}${
+        totalInstallments > 1 ? ` (${totalInstallments}x)` : ''
+      }`
     );
 
-    return res.status(201).json({ transaction: { ...created, amount: Number(created.amount) } });
+    return res.status(201).json({ transaction: createdList[0], createdCount: createdList.length });
   } catch (err) {
     console.error('Erro ao criar lançamento:', err);
     return res.status(500).json({ error: 'Erro ao criar lançamento.' });
   }
 });
 
-router.put('/:id', async (req, res) => {
+router.patch('/:id/pay', requireRole('admin', 'diretoria'), async (req, res) => {
+  try {
+    const updated = await db.queryOne(
+      "UPDATE transactions SET status = 'pago' WHERE id = $1 RETURNING *",
+      [Number(req.params.id)]
+    );
+    if (!updated) return res.status(404).json({ error: 'Lançamento não encontrado.' });
+    await logAudit(
+      req.user?.email,
+      'Quitar Lançamento',
+      'Financeiro',
+      `${updated.description} • R$ ${Number(updated.amount).toFixed(2)}`
+    );
+    return res.json({ transaction: { ...updated, amount: Number(updated.amount) } });
+  } catch (err) {
+    return res.status(500).json({ error: 'Erro ao quitar lançamento.' });
+  }
+});
+
+router.put('/:id', requireRole('admin', 'diretoria'), async (req, res) => {
   try {
     const { id } = req.params;
     const {
@@ -307,6 +361,9 @@ router.put('/:id', async (req, res) => {
       project_id,
       external_provider,
       invoice_number,
+      due_date,
+      attachment_name,
+      attachment_data,
       notes,
     } = req.body || {};
 
@@ -327,8 +384,11 @@ router.put('/:id', async (req, res) => {
         project_id = $8,
         external_provider = $9,
         invoice_number = $10,
-        notes = $11
-       WHERE id = $12
+        due_date = $11,
+        attachment_name = $12,
+        attachment_data = $13,
+        notes = $14
+       WHERE id = $15
        RETURNING *`,
       [
         tx_date,
@@ -341,6 +401,9 @@ router.put('/:id', async (req, res) => {
         project_id ? Number(project_id) : null,
         external_provider || '',
         invoice_number || '',
+        due_date || '',
+        attachment_name || '',
+        attachment_data || '',
         notes || '',
         Number(id),
       ]
@@ -357,7 +420,7 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', requireRole('admin', 'diretoria'), async (req, res) => {
   try {
     const { id } = req.params;
     const result = await db.query('DELETE FROM transactions WHERE id = $1', [Number(id)]);

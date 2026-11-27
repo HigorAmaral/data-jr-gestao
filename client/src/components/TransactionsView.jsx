@@ -7,6 +7,8 @@ import {
   AlertTriangle,
   Search,
   X,
+  Check,
+  Paperclip,
 } from 'lucide-react';
 import { apiFetch, formatBRL, formatDateBR, getToken } from '../api';
 
@@ -23,6 +25,8 @@ const CATEGORIES_OUT = [
 
 const EMPTY_FORM = {
   tx_date: '2027-02-01',
+  due_date: '',
+  installments: 1,
   description: '',
   type: 'entrada',
   category: 'Projetos',
@@ -32,6 +36,8 @@ const EMPTY_FORM = {
   project_id: '',
   external_provider: '',
   invoice_number: '',
+  attachment_name: '',
+  attachment_data: '',
   notes: '',
 };
 
@@ -80,6 +86,8 @@ export default function TransactionsView({ year }) {
     setEditingId(tx.id);
     setForm({
       tx_date: tx.tx_date,
+      due_date: tx.due_date || '',
+      installments: 1,
       description: tx.description,
       type: tx.type,
       category: tx.category,
@@ -89,10 +97,17 @@ export default function TransactionsView({ year }) {
       project_id: tx.project_id ? String(tx.project_id) : '',
       external_provider: tx.external_provider || '',
       invoice_number: tx.invoice_number || '',
+      attachment_name: tx.attachment_name || '',
+      attachment_data: tx.attachment_data || '',
       notes: tx.notes || '',
     });
     setFormError('');
     setModalOpen(true);
+  }
+
+  async function handleQuickPay(id) {
+    await apiFetch(`/api/transactions/${id}/pay`, { method: 'PATCH' });
+    await loadData();
   }
 
   async function handleSave(e) {
@@ -311,7 +326,27 @@ export default function TransactionsView({ year }) {
                       {tx.type === 'entrada' ? '+ ' : '- '}
                       {formatBRL(tx.amount)}
                     </td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                    <td className="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                      {tx.status === 'pendente' && (
+                        <button
+                          onClick={() => handleQuickPay(tx.id)}
+                          className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-forest text-white text-[10px] font-semibold hover:bg-forest-dark"
+                          title="Marcar como Pago"
+                        >
+                          <Check className="w-3 h-3" />
+                          Pagar
+                        </button>
+                      )}
+                      {tx.attachment_data && (
+                        <a
+                          href={tx.attachment_data}
+                          download={tx.attachment_name || 'comprovante'}
+                          className="inline-flex p-1.5 text-forest hover:text-sprout-dark"
+                          title={`Baixar anexo: ${tx.attachment_name}`}
+                        >
+                          <Paperclip className="w-4 h-4" />
+                        </a>
+                      )}
                       <button
                         onClick={() => openEditModal(tx)}
                         className="p-1.5 text-slate-500 hover:text-forest"
@@ -473,6 +508,62 @@ export default function TransactionsView({ year }) {
                     placeholder="Nome / CNPJ"
                     className="w-full rounded-xl border border-slate-200 px-3 py-2"
                   />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Vencimento</label>
+                  <input
+                    type="date"
+                    value={form.due_date}
+                    onChange={(e) => setForm({ ...form, due_date: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                  />
+                </div>
+                {!editingId && (
+                  <div>
+                    <label className="block font-medium text-slate-600 mb-1">Parcelas</label>
+                    <select
+                      value={form.installments}
+                      onChange={(e) => setForm({ ...form, installments: Number(e.target.value) })}
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                    >
+                      {[1, 2, 3, 4, 5, 6, 10, 12].map((n) => (
+                        <option key={n} value={n}>
+                          {n === 1 ? 'À vista (1x)' : `${n}x mensais`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Comprovante / NF (PDF/Img)</label>
+                  <input
+                    type="file"
+                    accept="image/*,.pdf"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      if (file.size > 4 * 1024 * 1024) {
+                        setFormError('O anexo deve ter no máximo 4MB.');
+                        return;
+                      }
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        setForm((prev) => ({
+                          ...prev,
+                          attachment_name: file.name,
+                          attachment_data: String(reader.result || ''),
+                        }));
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                    className="w-full text-[11px]"
+                  />
+                  {form.attachment_name && (
+                    <span className="text-[10px] text-forest">Anexado: {form.attachment_name}</span>
+                  )}
                 </div>
               </div>
 

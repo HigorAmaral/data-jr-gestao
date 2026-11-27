@@ -23,6 +23,29 @@ function authMiddleware(req, res, next) {
   }
 }
 
+function blockReadOnly(req, res, next) {
+  if (req.user && req.user.role === 'orientador' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+    return res.status(403).json({
+      error: 'Perfil Orientador IFC possui acesso somente leitura.',
+    });
+  }
+  return next();
+}
+
+function requireRole(...allowedRoles) {
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Não autenticado.' });
+    }
+    if (!allowedRoles.includes(req.user.role)) {
+      return res.status(403).json({
+        error: `Acesso restrito. Requer perfil: ${allowedRoles.join(' ou ')}.`,
+      });
+    }
+    return next();
+  };
+}
+
 router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body || {};
@@ -78,9 +101,13 @@ router.get('/users', authMiddleware, async (req, res) => {
   return res.json({ users: rows });
 });
 
-router.post('/users', authMiddleware, async (req, res) => {
+router.post('/users', authMiddleware, requireRole('admin', 'diretoria'), async (req, res) => {
   try {
     const { name, email, password, role = 'membro' } = req.body || {};
+    const validRoles = ['admin', 'diretoria', 'membro', 'orientador'];
+    if (!validRoles.includes(role)) {
+      return res.status(400).json({ error: 'Perfil de acesso inválido.' });
+    }
     if (!name || !email || !password || String(password).length < 6) {
       return res.status(400).json({
         error: 'Informe nome, e-mail e senha com pelo menos 6 caracteres.',
@@ -133,4 +160,4 @@ router.put('/password', authMiddleware, async (req, res) => {
   }
 });
 
-module.exports = { router, authMiddleware };
+module.exports = { router, authMiddleware, requireRole, blockReadOnly };

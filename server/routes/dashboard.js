@@ -13,7 +13,7 @@ router.get('/', async (req, res) => {
     const year = String(req.query.year || '2027');
 
     const { rows: txs } = await db.query(
-      `SELECT id, tx_date, description, type, category, amount, status
+      `SELECT id, tx_date, due_date, description, type, category, amount, status
        FROM transactions
        WHERE SUBSTR(tx_date, 1, 4) = $1 AND status != 'cancelado'
        ORDER BY tx_date ASC`,
@@ -85,8 +85,10 @@ router.get('/', async (req, res) => {
       'SELECT qty_required, unit_cost, order_status FROM product_parts'
     );
     const { rows: members } = await db.query(
-      'SELECT id, status FROM members'
+      'SELECT id, status, internship_hours FROM members'
     );
+    const { rows: leads } = await db.query('SELECT id, stage FROM crm_leads');
+    const { rows: units } = await db.query('SELECT id, status FROM field_units');
     const { rows: pinnedDocs } = await db.query(
       'SELECT id, title, doc_type, event_date, organizer, summary FROM meetings_docs WHERE is_pinned = $1 ORDER BY event_date DESC LIMIT 3',
       [true]
@@ -132,6 +134,11 @@ router.get('/', async (req, res) => {
       0
     );
 
+    const pendingTransactions = txs
+      .filter((t) => t.status === 'pendente')
+      .map((t) => ({ ...t, amount: Number(t.amount || 0) }));
+    const totalTeamHours = members.reduce((s, m) => s + Number(m.internship_hours || 0), 0);
+
     return res.json({
       year,
       annualGoal,
@@ -146,6 +153,18 @@ router.get('/', async (req, res) => {
         pendingOrders,
         projectsContracted: Number(projectsContracted.toFixed(2)),
         projectsExpectedResult: Number(projectsExpectedResult.toFixed(2)),
+      },
+      pendingTransactions,
+      nuvaboAgenda: {
+        meetingSchedule: 'Quartas-feiras, 15h às 16h (Aslan Adolfo — NuVaBo)',
+        cashBalance: saldoComAbertura,
+        expectedBalance: saldoPrevistoFinal,
+        pendingOrders,
+        activeProjects: projects.filter((p) => p.status !== 'Concluído' && p.status !== 'Cancelado').length,
+        crmActiveLeads: leads.filter((l) => l.stage !== 'Instalado').length,
+        fieldUnitsActive: units.filter((u) => u.status === 'Ativa').length,
+        pendingFormalization: totalTasks - completedTasks,
+        totalTeamHours,
       },
       kpis: {
         totalEntradas: Number(totalEntradas.toFixed(2)),

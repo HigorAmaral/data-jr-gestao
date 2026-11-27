@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Printer, FileSpreadsheet } from 'lucide-react';
+import { Printer, FileSpreadsheet, Building2, CheckCircle2, Clock, Package } from 'lucide-react';
 import { apiFetch, formatBRL } from '../api';
 
 export default function DreSummaryView({ year }) {
   const [summary, setSummary] = useState(null);
   const [dre, setDre] = useState(null);
+  const [dashData, setDashData] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -12,10 +13,12 @@ export default function DreSummaryView({ year }) {
     Promise.all([
       apiFetch(`/api/transactions/monthly-summary?year=${year}`),
       apiFetch(`/api/transactions/dre?year=${year}`),
+      apiFetch(`/api/dashboard?year=${year}`),
     ])
-      .then(([sRes, dRes]) => {
+      .then(([sRes, dRes, dashRes]) => {
         setSummary(sRes.months);
         setDre(dRes);
+        setDashData(dashRes);
       })
       .finally(() => setLoading(false));
   }, [year]);
@@ -132,6 +135,84 @@ export default function DreSummaryView({ year }) {
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Prestação de Contas NIT/PROEPPI & NuVaBo */}
+      {dre && dashData && (
+        <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-sprout-light text-forest flex items-center justify-center">
+                <Building2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-forest">
+                  Dossiê de Prestação de Contas — NIT / PROEPPI & NuVaBo ({year})
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Relatório consolidado para avaliação institucional (IFC Campus Araquari • Resolução nº 63/2021)
+                </p>
+              </div>
+            </div>
+            <span className="text-[11px] font-semibold bg-[#F6F9F6] text-forest px-3 py-1 rounded-full border border-emerald-100">
+              Pronto para Impressão / PDF
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="rounded-xl bg-[#F6F9F6] p-3.5 border border-emerald-100">
+              <p className="text-slate-500 flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5 text-forest" />
+                Fundo de Reinvestimento
+              </p>
+              <p className="text-lg font-bold text-forest mt-1">
+                {formatBRL(dashData.kpis?.reinvestmentFund || 0)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                100% retido na associação (sem remuneração a membros)
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-[#F6F9F6] p-3.5 border border-emerald-100">
+              <p className="text-slate-500 flex items-center gap-1">
+                <Package className="w-3.5 h-3.5 text-forest" />
+                Projetos & Campo
+              </p>
+              <p className="text-lg font-bold text-slate-800 mt-1">
+                {dashData.kpis?.totalProjects || 0} projeto(s)
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                {dashData.nuvaboAgenda?.fieldUnitsActive || 0} estação(ões) instalada(s) • Estoque {formatBRL(dashData.stockAndProjects?.stockSpent || 0)}
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-[#F6F9F6] p-3.5 border border-emerald-100">
+              <p className="text-slate-500 flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5 text-forest" />
+                Equipe & Horas Dedicadas
+              </p>
+              <p className="text-lg font-bold text-slate-800 mt-1">
+                {Number(dashData.nuvaboAgenda?.totalTeamHours || 0).toFixed(1)}h
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                {dashData.kpis?.activeMembers || 0} membro(s) ativos no exercício
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-[#F6F9F6] p-3.5 border border-emerald-100">
+              <p className="text-slate-500 flex items-center gap-1">
+                <FileSpreadsheet className="w-3.5 h-3.5 text-forest" />
+                Formalização Estatutária
+              </p>
+              <p className="text-lg font-bold text-forest mt-1">
+                {dashData.formalization?.percent || 0}%
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                {dashData.formalization?.completed || 0} de {dashData.formalization?.total || 0} etapas concluídas
+              </p>
+            </div>
           </div>
         </div>
       )}

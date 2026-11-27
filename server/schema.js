@@ -66,6 +66,10 @@ async function ensureSchemaAndSeed() {
       project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
       external_provider TEXT,
       invoice_number TEXT,
+      due_date TEXT DEFAULT '',
+      installment_label TEXT DEFAULT '',
+      attachment_name TEXT DEFAULT '',
+      attachment_data TEXT DEFAULT '',
       notes TEXT,
       created_at ${tsCol}
     )`,
@@ -187,6 +191,63 @@ async function ensureSchemaAndSeed() {
       notes TEXT,
       created_at ${tsCol}
     )`,
+    `CREATE TABLE IF NOT EXISTS proposals (
+      id ${idCol},
+      proposal_number TEXT NOT NULL,
+      client_name TEXT NOT NULL,
+      client_contact TEXT DEFAULT '',
+      client_property TEXT DEFAULT '',
+      product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+      quantity INTEGER NOT NULL DEFAULT 1,
+      bom_unit_cost ${moneyCol} NOT NULL DEFAULT 0,
+      extra_services_cost ${moneyCol} NOT NULL DEFAULT 0,
+      shipping_cost ${moneyCol} NOT NULL DEFAULT 0,
+      tax_pct ${moneyCol} NOT NULL DEFAULT 0,
+      margin_pct ${moneyCol} NOT NULL DEFAULT 30,
+      total_value ${moneyCol} NOT NULL DEFAULT 0,
+      valid_until TEXT DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'Rascunho',
+      notes TEXT DEFAULT '',
+      created_at ${tsCol}
+    )`,
+    `CREATE TABLE IF NOT EXISTS crm_leads (
+      id ${idCol},
+      name TEXT NOT NULL,
+      phone TEXT DEFAULT '',
+      property_name TEXT DEFAULT '',
+      crop_type TEXT DEFAULT '',
+      city TEXT DEFAULT '',
+      stage TEXT NOT NULL DEFAULT 'Lead',
+      estimated_value ${moneyCol} NOT NULL DEFAULT 0,
+      next_action TEXT DEFAULT '',
+      notes TEXT DEFAULT '',
+      created_at ${tsCol}
+    )`,
+    `CREATE TABLE IF NOT EXISTS field_units (
+      id ${idCol},
+      serial_code TEXT NOT NULL,
+      product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+      client_name TEXT NOT NULL,
+      location_desc TEXT DEFAULT '',
+      sim_carrier TEXT DEFAULT '',
+      sim_number TEXT DEFAULT '',
+      firmware_version TEXT DEFAULT 'v1.0.0',
+      installed_at TEXT DEFAULT '',
+      warranty_until TEXT DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'Ativa',
+      maintenance_log TEXT DEFAULT '',
+      created_at ${tsCol}
+    )`,
+    `CREATE TABLE IF NOT EXISTS member_hours (
+      id ${idCol},
+      member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+      member_name TEXT NOT NULL,
+      work_date TEXT NOT NULL,
+      hours ${moneyCol} NOT NULL DEFAULT 0,
+      activity TEXT NOT NULL,
+      project_name TEXT DEFAULT '',
+      created_at ${tsCol}
+    )`,
     `CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(tx_date)`,
     `CREATE INDEX IF NOT EXISTS idx_transactions_type_status ON transactions(type, status)`,
     `CREATE INDEX IF NOT EXISTS idx_transactions_project ON transactions(project_id)`,
@@ -194,6 +255,10 @@ async function ensureSchemaAndSeed() {
     `CREATE INDEX IF NOT EXISTS idx_contracts_status ON contracts(status)`,
     `CREATE INDEX IF NOT EXISTS idx_product_parts_product ON product_parts(product_id)`,
     `CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(id DESC)`,
+    `CREATE INDEX IF NOT EXISTS idx_crm_leads_stage ON crm_leads(stage)`,
+    `CREATE INDEX IF NOT EXISTS idx_field_units_status ON field_units(status)`,
+    `CREATE INDEX IF NOT EXISTS idx_member_hours_member ON member_hours(member_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_proposals_status ON proposals(status)`,
   ]);
 
   // Migrações seguras para bancos já existentes
@@ -209,6 +274,10 @@ async function ensureSchemaAndSeed() {
     'ALTER TABLE projects ADD COLUMN total_cost REAL NOT NULL DEFAULT 0',
     'ALTER TABLE projects ADD COLUMN net_result REAL NOT NULL DEFAULT 0',
     "ALTER TABLE projects ADD COLUMN margin_pct TEXT DEFAULT ''",
+    "ALTER TABLE transactions ADD COLUMN due_date TEXT DEFAULT ''",
+    "ALTER TABLE transactions ADD COLUMN installment_label TEXT DEFAULT ''",
+    "ALTER TABLE transactions ADD COLUMN attachment_name TEXT DEFAULT ''",
+    "ALTER TABLE transactions ADD COLUMN attachment_data TEXT DEFAULT ''",
   ];
   for (const sql of safeMigrations) {
     try {

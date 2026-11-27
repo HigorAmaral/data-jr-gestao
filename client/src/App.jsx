@@ -21,6 +21,10 @@ import {
   CheckCircle2,
   Cpu,
   Boxes,
+  FileCheck2,
+  Kanban,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { apiFetch, formatBRL, getToken, setToken } from './api';
 import LoginView from './components/LoginView';
@@ -36,6 +40,8 @@ const ProvidersView = lazy(() => import('./components/ProvidersView'));
 const BillingView = lazy(() => import('./components/BillingView'));
 const ProductsView = lazy(() => import('./components/ProductsView'));
 const StockView = lazy(() => import('./components/StockView'));
+const ProposalsView = lazy(() => import('./components/ProposalsView'));
+const OperationsView = lazy(() => import('./components/OperationsView'));
 const SettingsView = lazy(() => import('./components/SettingsView'));
 
 const NAV_GROUPS = [
@@ -47,6 +53,7 @@ const NAV_GROUPS = [
     group: 'Financeiro',
     items: [
       { id: 'transactions', label: 'Lançamentos Financeiros', icon: ArrowLeftRight },
+      { id: 'proposals', label: 'Orçamentos & Propostas', icon: FileCheck2 },
       { id: 'billing', label: 'Notas Fiscais & Contratos', icon: Receipt },
       { id: 'dre', label: 'Resumo Mensal & DRE', icon: FileSpreadsheet },
       { id: 'sheets', label: 'Google Sheets', icon: Sheet, badge: 'Sync' },
@@ -58,8 +65,9 @@ const NAV_GROUPS = [
     items: [
       { id: 'products', label: 'Produtos & Peças', icon: Cpu },
       { id: 'stock', label: 'Estoque de Hardware', icon: Boxes },
-      { id: 'team', label: 'Equipe & Estágio', icon: Users },
+      { id: 'team', label: 'Equipe & Horas', icon: Users },
       { id: 'projects', label: 'Projetos & Clientes', icon: Briefcase },
+      { id: 'operations', label: 'CRM & Estações', icon: Kanban },
       { id: 'governance', label: 'Formalização & Atas', icon: ShieldCheck },
       { id: 'settings', label: 'Acessos & Senha', icon: Settings },
     ],
@@ -78,6 +86,22 @@ export default function App() {
   const [alerts, setAlerts] = useState([]);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
+  const [darkMode, setDarkMode] = useState(() => {
+    try {
+      return localStorage.getItem('datajr_theme') === 'dark';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    try {
+      localStorage.setItem('datajr_theme', darkMode ? 'dark' : 'light');
+    } catch {
+      // ignore storage errors
+    }
+  }, [darkMode]);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -341,6 +365,14 @@ export default function App() {
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
+              onClick={() => setDarkMode((prev) => !prev)}
+              className="p-2 rounded-xl border border-emerald-100 bg-[#F6F9F6] text-forest hover:bg-sprout-light transition"
+              title={darkMode ? 'Alternar para Modo Claro' : 'Alternar para Modo Escuro'}
+            >
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+
+            <button
               onClick={() => {
                 setCmdQuery('');
                 setCmdOpen(true);
@@ -488,6 +520,7 @@ export default function App() {
           >
             {activeTab === 'dashboard' && <DashboardView year={year} onNavigate={navigateTo} />}
             {activeTab === 'transactions' && <TransactionsView year={year} />}
+            {activeTab === 'proposals' && <ProposalsView />}
             {activeTab === 'billing' && <BillingView />}
             {activeTab === 'dre' && <DreSummaryView year={year} />}
             {activeTab === 'sheets' && <SheetsView year={year} />}
@@ -496,6 +529,7 @@ export default function App() {
             {activeTab === 'stock' && <StockView />}
             {activeTab === 'team' && <TeamView />}
             {activeTab === 'projects' && <ProjectsView />}
+            {activeTab === 'operations' && <OperationsView />}
             {activeTab === 'governance' && <GovernanceView />}
             {activeTab === 'settings' && <SettingsView user={user} />}
           </Suspense>

@@ -11,6 +11,8 @@ import {
   Target,
   Edit3,
   Check,
+  Clock,
+  Copy,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -37,6 +39,8 @@ export default function DashboardView({ year, onNavigate }) {
   const [goalInput, setGoalInput] = useState('');
   const [editingPanel, setEditingPanel] = useState(false);
   const [panelForm, setPanelForm] = useState({ openingBalance: '0', minCash: '0', realisticMarginPct: '20' });
+  const [payingId, setPayingId] = useState(null);
+  const [copiedAgenda, setCopiedAgenda] = useState(false);
 
   async function fetchDashboard() {
     setLoading(true);
@@ -87,6 +91,34 @@ export default function DashboardView({ year, onNavigate }) {
     await fetchDashboard();
   }
 
+  async function handleQuickPay(id) {
+    setPayingId(id);
+    try {
+      await apiFetch(`/api/transactions/${id}/pay`, { method: 'PATCH' });
+      await fetchDashboard();
+    } finally {
+      setPayingId(null);
+    }
+  }
+
+  function handleCopyNuvaboAgenda(agenda) {
+    if (!agenda) return;
+    const text = [
+      `PAUTA PRÉ-MENTORIA NUVABO — DATA Jr. (${year})`,
+      `• Saldo em Caixa (Pago): ${formatBRL(agenda.cashBalance)}`,
+      `• Saldo Projetado Total: ${formatBRL(agenda.expectedBalance)}`,
+      `• Projetos Ativos/Prospecção: ${agenda.activeProjects}`,
+      `• Leads Ativos no Funil CRM: ${agenda.crmActiveLeads}`,
+      `• Estações Instaladas em Campo: ${agenda.fieldUnitsActive}`,
+      `• Pedidos de Hardware Pendentes: ${agenda.pendingOrders}`,
+      `• Itens de Formalização Pendentes: ${agenda.pendingFormalization}`,
+      `• Horas Dedicadas pela Equipe: ${Number(agenda.totalTeamHours || 0).toFixed(1)}h`,
+    ].join('\n');
+    navigator.clipboard?.writeText(text);
+    setCopiedAgenda(true);
+    setTimeout(() => setCopiedAgenda(false), 2500);
+  }
+
   if (loading) {
     return <div className="p-8 text-sm text-slate-500">Carregando indicadores de {year}...</div>;
   }
@@ -104,6 +136,8 @@ export default function DashboardView({ year, onNavigate }) {
     annualGoal = 20000,
     panelConfig = { openingBalance: 0, minCash: 0, realisticMarginPct: 20, scenario: 'Confortável' },
     stockAndProjects = { stockSpent: 0, pendingOrders: 0, projectsContracted: 0, projectsExpectedResult: 0 },
+    pendingTransactions = [],
+    nuvaboAgenda = null,
   } = data;
   const goalPct = annualGoal > 0 ? Math.min(100, Math.round((kpis.totalEntradas / annualGoal) * 100)) : 0;
   const fund = kpis.reinvestmentFund || 0;
@@ -471,7 +505,7 @@ export default function DashboardView({ year, onNavigate }) {
                   <Users className="w-5 h-5 text-forest" />
                   <div>
                     <p className="text-sm font-semibold text-slate-800">Membros Ativos</p>
-                    <p className="text-xs text-slate-500">Estágio curricular não remunerado</p>
+                    <p className="text-xs text-slate-500">Atuação formativa • Resolução IFC nº 63/2021</p>
                   </div>
                 </div>
                 <span className="text-xl font-bold text-forest">{kpis.activeMembers}</span>
@@ -526,6 +560,123 @@ export default function DashboardView({ year, onNavigate }) {
             ))}
           </div>
         </div>
+      </div>
+
+      {/* Contas Pendentes & Pauta Pré-Mentoria NuVaBo */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="bg-white rounded-2xl p-5 border border-emerald-100 shadow-sm flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-semibold text-slate-800 flex items-center gap-2">
+                <Clock className="w-4 h-4 text-amber-600" />
+                Contas Pendentes (Baixa Rápida)
+              </h3>
+              <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                {pendingTransactions.length} pendente(s)
+              </span>
+            </div>
+
+            {pendingTransactions.length === 0 ? (
+              <p className="text-xs text-slate-500 bg-[#F6F9F6] rounded-xl p-4 border border-emerald-100">
+                Nenhuma conta ou recebimento pendente no exercício de {year}.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {pendingTransactions.map((tx) => (
+                  <div
+                    key={tx.id}
+                    className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-800 truncate">
+                        {tx.description}
+                        {tx.installment_label ? ` (${tx.installment_label})` : ''}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {tx.category} • Venc.: {formatDateBR(tx.due_date || tx.date)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={`font-bold ${
+                          tx.type === 'entrada' ? 'text-emerald-700' : 'text-rose-700'
+                        }`}
+                      >
+                        {tx.type === 'entrada' ? '+' : '-'} {formatBRL(tx.amount)}
+                      </span>
+                      <button
+                        onClick={() => handleQuickPay(tx.id)}
+                        disabled={payingId === tx.id}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-forest text-white text-[11px] font-semibold hover:bg-forest-dark disabled:opacity-50 transition"
+                        title="Dar baixa como Pago"
+                      >
+                        <Check className="w-3 h-3" />
+                        {payingId === tx.id ? '...' : 'Pagar'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <button
+            onClick={() => onNavigate('transactions')}
+            className="mt-4 text-xs font-semibold text-forest hover:underline text-left"
+          >
+            Ver todos os lançamentos e anexos →
+          </button>
+        </div>
+
+        {nuvaboAgenda && (
+          <div className="bg-white rounded-2xl p-5 border border-emerald-100 shadow-sm flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="font-semibold text-slate-800 flex items-center gap-2">
+                  <Target className="w-4 h-4 text-forest" />
+                  Pauta Automática Pré-Mentoria NuVaBo
+                </h3>
+                <button
+                  onClick={() => handleCopyNuvaboAgenda(nuvaboAgenda)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-emerald-200 bg-[#F6F9F6] text-forest hover:bg-sprout-light transition"
+                >
+                  {copiedAgenda ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  {copiedAgenda ? 'Copiado!' : 'Copiar Pauta'}
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+                <div className="bg-[#F6F9F6] rounded-xl p-2.5 border border-emerald-100">
+                  <p className="text-[11px] text-slate-500">Caixa Pago</p>
+                  <p className="font-bold text-forest">{formatBRL(nuvaboAgenda.cashBalance)}</p>
+                </div>
+                <div className="bg-[#F6F9F6] rounded-xl p-2.5 border border-emerald-100">
+                  <p className="text-[11px] text-slate-500">Projetos Ativos</p>
+                  <p className="font-bold text-slate-800">{nuvaboAgenda.activeProjects}</p>
+                </div>
+                <div className="bg-[#F6F9F6] rounded-xl p-2.5 border border-emerald-100">
+                  <p className="text-[11px] text-slate-500">Leads no CRM</p>
+                  <p className="font-bold text-slate-800">{nuvaboAgenda.crmActiveLeads}</p>
+                </div>
+                <div className="bg-[#F6F9F6] rounded-xl p-2.5 border border-emerald-100">
+                  <p className="text-[11px] text-slate-500">Estações em Campo</p>
+                  <p className="font-bold text-emerald-700">{nuvaboAgenda.fieldUnitsActive}</p>
+                </div>
+                <div className="bg-[#F6F9F6] rounded-xl p-2.5 border border-emerald-100">
+                  <p className="text-[11px] text-slate-500">Compras Pendentes</p>
+                  <p className="font-bold text-amber-700">{nuvaboAgenda.pendingOrders}</p>
+                </div>
+                <div className="bg-[#F6F9F6] rounded-xl p-2.5 border border-emerald-100">
+                  <p className="text-[11px] text-slate-500">Horas da Equipe</p>
+                  <p className="font-bold text-forest">
+                    {Number(nuvaboAgenda.totalTeamHours || 0).toFixed(1)}h
+                  </p>
+                </div>
+              </div>
+            </div>
+            <p className="mt-4 text-[11px] text-slate-500">
+              Pendências de formalização: <strong>{nuvaboAgenda.pendingFormalization}</strong> item(ns). Use o botão acima para colar os indicadores no grupo da incubadora.
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

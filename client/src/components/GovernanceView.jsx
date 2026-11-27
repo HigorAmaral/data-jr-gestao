@@ -76,7 +76,7 @@ export default function GovernanceView() {
           <div>
             <h3 className="font-bold text-sm">Conformidade Institucional — Resolução IFC nº 63/2021</h3>
             <p className="text-xs text-emerald-100 mt-1">
-              Associação sem fins lucrativos vinculada ao IFC Campus Araquari • CNPJ vinculado à instituição • Supervisão de servidor habilitado • Estágio curricular não remunerado.
+              Associação sem fins lucrativos vinculada ao IFC Campus Araquari • CNPJ vinculado à instituição • Supervisão de servidor habilitado • Atuação formativa sem remuneração.
             </p>
           </div>
         </div>

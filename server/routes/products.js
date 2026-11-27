@@ -1,10 +1,66 @@
 const express = require('express');
 const db = require('../db');
-const { authMiddleware } = require('../auth');
+const { authMiddleware, blockReadOnly } = require('../auth');
 const { logAudit } = require('../audit');
 
 const router = express.Router();
-router.use(authMiddleware);
+router.use(authMiddleware, blockReadOnly);
+
+router.get('/shopping-center', async (req, res) => {
+  try {
+    const { rows } = await db.query(
+      `SELECT pt.*, p.name AS product_name
+       FROM product_parts pt
+       LEFT JOIN products p ON p.id = pt.product_id
+       ORDER BY pt.supplier ASC, pt.part_name ASC`
+    );
+
+    const storesMap = new Map();
+    let totalEstimatedCost = 0;
+    let totalMissingItems = 0;
+
+    for (const pt of rows) {
+      const qtyReq = Number(pt.qty_required || 1);
+      const qtyStock = Number(pt.qty_in_stock || 0);
+      const missing = Math.max(0, qtyReq - qtyStock);
+      if (missing === 0 && qtyStock > 0) continue;
+
+      const needBuy = missing > 0 ? missing : qtyReq;
+      const storeName = String(pt.supplier || '').trim() || 'Fornecedor não definido';
+      const cost = Number((needBuy * Number(pt.unit_cost || 0)).toFixed(2));
+      totalEstimatedCost += cost;
+      totalMissingItems += 1;
+
+      if (!storesMap.has(storeName)) {
+        storesMap.set(storeName, { supplier: storeName, totalCost: 0, items: [] });
+      }
+      const group = storesMap.get(storeName);
+      group.totalCost = Number((group.totalCost + cost).toFixed(2));
+      group.items.push({
+        id: pt.id,
+        part_name: pt.part_name,
+        product_name: pt.product_name || 'Geral',
+        qty_to_buy: needBuy,
+        qty_in_stock: qtyStock,
+        unit: pt.unit || 'un',
+        unit_cost: Number(pt.unit_cost || 0),
+        estimated_cost: cost,
+        buy_url: pt.buy_url || '',
+        order_status: pt.order_status || '',
+      });
+    }
+
+    return res.json({
+      totalStores: storesMap.size,
+      totalMissingItems,
+      totalEstimatedCost: Number(totalEstimatedCost.toFixed(2)),
+      stores: Array.from(storesMap.values()),
+    });
+  } catch (err) {
+    console.error('Erro na central de compras:', err);
+    return res.status(500).json({ error: 'Erro ao montar central de compras.' });
+  }
+});
 
 router.get('/stock', async (req, res) => {
   try {

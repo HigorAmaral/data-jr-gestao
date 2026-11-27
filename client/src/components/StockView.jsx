@@ -16,6 +16,8 @@ import {
   Trash2,
   X,
   CheckCircle2,
+  Store,
+  Copy,
 } from 'lucide-react';
 import { apiFetch, formatBRL, formatDateBR, getToken } from '../api';
 
@@ -47,6 +49,14 @@ export default function StockView() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
+  const [viewMode, setViewMode] = useState('stock');
+  const [shoppingCenter, setShoppingCenter] = useState({
+    totalStores: 0,
+    totalMissingItems: 0,
+    totalEstimatedCost: 0,
+    stores: [],
+  });
+  const [copiedStore, setCopiedStore] = useState('');
   const [feedback, setFeedback] = useState(null);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -56,16 +66,31 @@ export default function StockView() {
   async function loadAll() {
     setLoading(true);
     try {
-      const [stockRes, prodRes] = await Promise.all([
+      const [stockRes, prodRes, shopRes] = await Promise.all([
         apiFetch('/api/products/stock'),
         apiFetch('/api/products'),
+        apiFetch('/api/products/shopping-center'),
       ]);
       setItems(stockRes.items || []);
       setSummary(stockRes.summary || {});
       setProducts(prodRes.products || []);
+      setShoppingCenter(shopRes || { totalStores: 0, totalMissingItems: 0, totalEstimatedCost: 0, stores: [] });
     } finally {
       setLoading(false);
     }
+  }
+
+  function handleCopyStoreList(store) {
+    const lines = [
+      `LISTA DE COMPRAS — ${store.supplier} (Est. ${formatBRL(store.totalCost)})`,
+      ...store.items.map(
+        (it) =>
+          `• ${it.qty_to_buy} ${it.unit} x ${it.part_name}${it.product_name ? ` [${it.product_name}]` : ''} — Est. ${formatBRL(it.estimated_cost)}${it.buy_url ? ` (${it.buy_url})` : ''}`
+      ),
+    ];
+    navigator.clipboard?.writeText(lines.join('\n'));
+    setCopiedStore(store.supplier);
+    setTimeout(() => setCopiedStore(''), 2500);
   }
 
   useEffect(() => {
@@ -276,6 +301,25 @@ export default function StockView() {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          <div className="inline-flex rounded-xl border border-emerald-200 p-0.5 bg-[#F6F9F6]">
+            <button
+              onClick={() => setViewMode('stock')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                viewMode === 'stock' ? 'bg-forest text-white' : 'text-slate-600 hover:text-forest'
+              }`}
+            >
+              Estoque Geral
+            </button>
+            <button
+              onClick={() => setViewMode('shopping')}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                viewMode === 'shopping' ? 'bg-forest text-white' : 'text-slate-600 hover:text-forest'
+              }`}
+            >
+              <Store className="w-3.5 h-3.5" />
+              Central de Compras ({shoppingCenter.totalMissingItems || 0})
+            </button>
+          </div>
           <button
             onClick={handleExportCsv}
             className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl border border-forest text-forest hover:bg-sprout-light/50 transition"
@@ -293,7 +337,97 @@ export default function StockView() {
         </div>
       </div>
 
-      {/* Tabela Geral de Componentes */}
+      {/* Tabela Geral de Componentes OU Central de Compras por Loja */}
+      {viewMode === 'shopping' ? (
+        <div className="space-y-4">
+          <div className="bg-white rounded-2xl p-4 border border-emerald-100 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div>
+              <h3 className="font-bold text-slate-800 flex items-center gap-2 text-sm">
+                <Store className="w-4 h-4 text-forest" />
+                Central de Compras Agrupada por Loja / Fornecedor
+              </h3>
+              <p className="text-slate-500 mt-0.5">
+                Componentes abaixo do necessário ou zerados agrupados para facilitar pedidos e reduzir fretes.
+              </p>
+            </div>
+            <div className="flex items-center gap-4">
+              <div>
+                <span className="text-slate-500">Lojas: </span>
+                <strong className="text-forest">{shoppingCenter.totalStores || 0}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500">Custo Estimado Total: </span>
+                <strong className="text-forest">{formatBRL(shoppingCenter.totalEstimatedCost || 0)}</strong>
+              </div>
+            </div>
+          </div>
+
+          {(shoppingCenter.stores || []).length === 0 ? (
+            <div className="bg-white rounded-2xl p-8 border border-emerald-100 text-center text-xs text-slate-500">
+              Todos os componentes estão abastecidos no momento! Nenhuma compra pendente.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {shoppingCenter.stores.map((store) => (
+                <div
+                  key={store.supplier}
+                  className="bg-white rounded-2xl border border-emerald-100 shadow-sm p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <div>
+                      <h4 className="font-bold text-slate-800 text-sm">{store.supplier}</h4>
+                      <p className="text-[11px] text-slate-500">
+                        {store.items.length} item(ns) • Estimativa: {formatBRL(store.totalCost)}
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => handleCopyStoreList(store)}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-[#F6F9F6] text-forest hover:bg-sprout-light transition"
+                    >
+                      {copiedStore === store.supplier ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      {copiedStore === store.supplier ? 'Copiado!' : 'Copiar lista'}
+                    </button>
+                  </div>
+                  <div className="space-y-2 text-xs">
+                    {store.items.map((it) => (
+                      <div
+                        key={it.id}
+                        className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-100"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-800 truncate">{it.part_name}</p>
+                          <p className="text-[11px] text-slate-500">
+                            Comprar: <strong className="text-rose-600">{it.qty_to_buy} {it.unit}</strong> • Em estoque: {it.qty_in_stock}
+                            {it.product_name ? ` • ${it.product_name}` : ''}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-bold text-slate-700">{formatBRL(it.estimated_cost)}</span>
+                          {it.buy_url && (
+                            <a
+                              href={it.buy_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sprout-light text-forest font-semibold hover:bg-sprout/40"
+                            >
+                              Comprar
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
       <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -445,6 +579,7 @@ export default function StockView() {
           </table>
         </div>
       </div>
+      )}
 
       {/* Modal Adicionar / Editar Componente no Estoque */}
       {modalOpen && (
