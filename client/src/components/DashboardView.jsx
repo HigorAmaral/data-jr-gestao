@@ -29,7 +29,7 @@ import {
 } from 'recharts';
 import { apiFetch, formatBRL, formatDateBR } from '../api';
 
-const PIE_COLORS = ['#0E4B1D', '#76B800', '#1B7A33', '#9BD333', '#093414', '#4A934A'];
+const PIE_COLORS = ['#16A34A', '#76B800', '#0284C7', '#F59E0B', '#8B5CF6', '#F43F5E'];
 
 export default function DashboardView({ year, onNavigate }) {
   const [data, setData] = useState(null);
