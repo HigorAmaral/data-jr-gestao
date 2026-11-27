@@ -189,10 +189,25 @@ html.dark textarea {
 }
 
 @media print {
+  @page {
+    size: A4;
+    margin: 14mm 15mm;
+  }
   .no-print {
     display: none !important;
   }
   body {
     background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  .print-doc {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

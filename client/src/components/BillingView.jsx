@@ -12,10 +12,61 @@ import {
   CheckCircle2,
   ShieldCheck,
   Building2,
-  QrCode,
   Handshake,
+  Download,
+  Copy,
+  Check,
+  Mail,
 } from 'lucide-react';
 import { apiFetch, formatBRL, formatDateBR } from '../api';
+
+function buildQrMatrix(seedStr) {
+  const size = 21;
+  const grid = Array.from({ length: size }, () => Array(size).fill(false));
+  const drawFinder = (r0, c0) => {
+    for (let r = 0; r < 7; r++) {
+      for (let c = 0; c < 7; c++) {
+        const border = r === 0 || r === 6 || c === 0 || c === 6;
+        const inner = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+        grid[r0 + r][c0 + c] = border || inner;
+      }
+    }
+  };
+  drawFinder(0, 0);
+  drawFinder(0, size - 7);
+  drawFinder(size - 7, 0);
+
+  let hash = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) {
+    hash ^= seedStr.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      const inFinder =
+        (r < 8 && c < 8) || (r < 8 && c >= size - 8) || (r >= size - 8 && c < 8);
+      if (inFinder) continue;
+      hash ^= (r * 31 + c * 17) & 0xff;
+      hash = Math.imul(hash, 16777619);
+      grid[r][c] = (hash >>> 31) === 1;
+    }
+  }
+  return grid;
+}
+
+function VerificationQrSvg({ value }) {
+  const matrix = buildQrMatrix(String(value || 'DATAJR'));
+  return (
+    <svg viewBox="0 0 21 21" className="w-16 h-16 shrink-0" shapeRendering="crispEdges">
+      <rect width="21" height="21" fill="#ffffff" />
+      {matrix.map((row, r) =>
+        row.map((on, c) =>
+          on ? <rect key={`${r}-${c}`} x={c} y={r} width="1" height="1" fill="#0E4B1D" /> : null
+        )
+      )}
+    </svg>
+  );
+}
 
 const EMPTY_INVOICE = {
   invoice_number: '',
@@ -68,6 +119,96 @@ export default function BillingView() {
   // Visualização / Impressão de documento
   const [printDoc, setPrintDoc] = useState(null);
   const [partnerMode, setPartnerMode] = useState(true);
+  const [copiedKey, setCopiedKey] = useState(false);
+
+  function getVerificationCode(d) {
+    return `DJR-${String(d.issue_date || '2026').slice(0, 4)}-${String(d.id || 1).padStart(4, '0')}-${String(
+      d.invoice_number || d.contract_number || 'DOC'
+    )
+      .replace(/[^A-Z0-9]/gi, '')
+      .slice(-4)
+      .toUpperCase()}`;
+  }
+
+  function downloadInvoiceXml(inv) {
+    const code = getVerificationCode(inv);
+    const esc = (s) =>
+      String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<CompNfse xmlns="http://www.abrasf.org.br/nfse.xsd">
+  <Nfse>
+    <InfNfse>
+      <Numero>${esc(inv.invoice_number)}</Numero>
+      <CodigoVerificacao>${esc(code)}</CodigoVerificacao>
+      <DataEmissao>${esc(inv.issue_date)}T00:00:00</DataEmissao>
+      <Status>${esc(inv.status)}</Status>
+      <PrestadorServico>
+        <RazaoSocial>DATA Jr. - Desenvolvimento de Automacao e Tecnologia Agricola</RazaoSocial>
+        <Instituicao>Instituto Federal Catarinense - Campus Araquari</Instituicao>
+        <Email>ej.datajunior@gmail.com</Email>
+      </PrestadorServico>
+      <ParceiraIntermediadora>
+        <RazaoSocial>ConsuPEJ - Consultoria Agropecuaria</RazaoSocial>
+        <Cnpj>34935339000100</Cnpj>
+      </ParceiraIntermediadora>
+      <TomadorServico>
+        <RazaoSocial>${esc(inv.client_name)}</RazaoSocial>
+        <CpfCnpj>${esc(inv.client_document)}</CpfCnpj>
+        <Email>${esc(inv.client_email)}</Email>
+      </TomadorServico>
+      <Servico>
+        <Discriminacao>${esc(inv.description)}</Discriminacao>
+        <Valores>
+          <ValorServicos>${Number(inv.gross_amount || 0).toFixed(2)}</ValorServicos>
+          <ValorIss>${Number(inv.tax_amount || 0).toFixed(2)}</ValorIss>
+          <ValorLiquidoNfse>${Number(inv.net_amount || 0).toFixed(2)}</ValorLiquidoNfse>
+        </Valores>
+      </Servico>
+    </InfNfse>
+  </Nfse>
+</CompNfse>`;
+    const blob = new Blob([xml], { type: 'application/xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${String(inv.invoice_number || 'nfse').replace(/[^a-z0-9_-]/gi, '_')}.xml`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function updateInvoiceStatus(inv, nextStatus) {
+    try {
+      const res = await apiFetch(`/api/billing/invoices/${inv.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ ...inv, status: nextStatus }),
+      });
+      setFeedback({ type: 'success', text: `Nota ${inv.invoice_number} atualizada para "${nextStatus}".` });
+      if (printDoc?.docType === 'invoice' && printDoc.data?.id === inv.id) {
+        setPrintDoc({ docType: 'invoice', data: res.invoice });
+      }
+      await loadAll();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message });
+    }
+  }
+
+  function copyInvoiceSummary(inv) {
+    const code = getVerificationCode(inv);
+    const msg = [
+      `NFS-e ${inv.invoice_number} — DATA Jr. (IFC Campus Araquari)`,
+      `Cliente: ${inv.client_name}${inv.client_document ? ` (${inv.client_document})` : ''}`,
+      `Emissão: ${formatDateBR(inv.issue_date)} | Status: ${inv.status}`,
+      `Serviço: ${inv.description}`,
+      `Valor Bruto: ${formatBRL(inv.gross_amount)} | Retenções: ${formatBRL(inv.tax_amount)} | Valor Líquido: ${formatBRL(inv.net_amount)}`,
+      `Cód. Verificação: ${code}`,
+    ].join('\n');
+    navigator.clipboard?.writeText(msg);
+    setCopiedKey(true);
+    setTimeout(() => setCopiedKey(false), 2500);
+  }
 
   async function loadAll() {
     setLoading(true);
@@ -228,7 +369,7 @@ export default function BillingView() {
   if (printDoc) {
     const isInvoice = printDoc.docType === 'invoice';
     const d = printDoc.data;
-    const verificationCode = `DJR-${String(d.issue_date || '2026').slice(0, 4)}-${String(d.id || 1).padStart(4, '0')}-${String(d.invoice_number || d.contract_number || 'DOC').replace(/[^A-Z0-9]/gi, '').slice(-4).toUpperCase()}`;
+    const verificationCode = getVerificationCode(d);
     const competence = d.issue_date && d.issue_date.length >= 7 ? `${d.issue_date.slice(5, 7)}/${d.issue_date.slice(0, 4)}` : '11/2026';
 
     return (
@@ -253,6 +394,48 @@ export default function BillingView() {
               <Handshake className="w-4 h-4" />
               {partnerMode ? 'Com Parceira ConsuPEJ ✓' : 'Direto (Sem Parceira)'}
             </button>
+            {isInvoice && (
+              <>
+                <button
+                  onClick={() => copyInvoiceSummary(d)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border border-emerald-200 bg-white text-forest hover:bg-[#F6F9F6]"
+                >
+                  {copiedKey ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                  {copiedKey ? 'Copiado!' : 'Copiar Resumo'}
+                </button>
+                <button
+                  onClick={() => downloadInvoiceXml(d)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border border-emerald-200 bg-white text-forest hover:bg-[#F6F9F6]"
+                >
+                  <Download className="w-4 h-4" />
+                  Baixar XML
+                </button>
+                {d.client_email && (
+                  <a
+                    href={`mailto:${encodeURIComponent(d.client_email)}?subject=${encodeURIComponent(
+                      `Nota Fiscal ${d.invoice_number} — DATA Jr.`
+                    )}&body=${encodeURIComponent(
+                      `Olá ${d.client_name},\n\nSegue o resumo da Nota Fiscal ${d.invoice_number} emitida em ${formatDateBR(
+                        d.issue_date
+                      )} no valor líquido de ${formatBRL(d.net_amount)} (Código de Verificação: ${verificationCode}).\n\nAtenciosamente,\nDATA Jr. — IFC Campus Araquari`
+                    )}`}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border border-emerald-200 bg-white text-forest hover:bg-[#F6F9F6]"
+                  >
+                    <Mail className="w-4 h-4" />
+                    Enviar E-mail
+                  </a>
+                )}
+                {!d.transaction_id && d.status !== 'Cancelada' && (
+                  <button
+                    onClick={() => launchInvoice(d)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl bg-sprout text-forest-dark hover:brightness-95"
+                  >
+                    <ArrowUpRight className="w-4 h-4" />
+                    Lançar no Caixa
+                  </button>
+                )}
+              </>
+            )}
             <button
               onClick={() => window.print()}
               className="inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-xl bg-forest text-white hover:bg-forest-dark"
@@ -264,7 +447,7 @@ export default function BillingView() {
         </div>
 
         {isInvoice ? (
-          <div className="bg-white rounded-2xl border border-slate-300 shadow-sm max-w-4xl mx-auto text-xs text-slate-800 overflow-hidden">
+          <div className="print-doc bg-white rounded-2xl border border-slate-300 shadow-sm max-w-4xl mx-auto text-xs text-slate-800 overflow-hidden">
             {/* Cabeçalho Oficial DANFSe / NFS-e */}
             <div className="grid grid-cols-1 md:grid-cols-12 border-b-2 border-forest">
               <div className="md:col-span-6 p-5 flex items-center gap-3.5 border-b md:border-b-0 md:border-r border-slate-200">
@@ -288,9 +471,20 @@ export default function BillingView() {
                   Documento Fiscal de Serviços
                 </span>
                 <p className="text-sm font-extrabold text-forest mt-0.5">NFS-e / DANFSe</p>
-                <span className="mt-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                <span
+                  className={`mt-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                    d.status === 'Cancelada'
+                      ? 'bg-rose-100 text-rose-700'
+                      : 'bg-emerald-100 text-emerald-800'
+                  }`}
+                >
                   {d.status || 'Emitida'}
                 </span>
+                {d.transaction_id && (
+                  <span className="mt-1 text-[9px] font-semibold text-forest">
+                    ✓ Lançada no Caixa (#{d.transaction_id})
+                  </span>
+                )}
               </div>
 
               <div className="md:col-span-3 p-4 flex items-center justify-between gap-2 bg-slate-50">
@@ -310,8 +504,8 @@ export default function BillingView() {
                     <p className="font-mono text-[10px] font-bold text-slate-700">{verificationCode}</p>
                   </div>
                 </div>
-                <div className="p-1.5 rounded-lg border border-slate-200 bg-white shrink-0">
-                  <QrCode className="w-10 h-10 text-forest" />
+                <div className="p-1 rounded-lg border border-slate-200 bg-white shrink-0">
+                  <VerificationQrSvg value={`${d.invoice_number}|${d.net_amount}|${verificationCode}`} />
                 </div>
               </div>
             </div>
@@ -433,20 +627,40 @@ export default function BillingView() {
                 </div>
               </div>
 
-              {/* Informações Complementares + Canhoto */}
+              {/* Informações Complementares + Ações de Status + Canhoto */}
               <div className="rounded-xl border border-slate-200 p-3.5 bg-slate-50/60 text-[11px] text-slate-600 space-y-1">
-                <p className="font-bold text-slate-700 uppercase text-[10px]">Informações Complementares</p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-bold text-slate-700 uppercase text-[10px]">Informações Complementares</p>
+                  <div className="no-print flex items-center gap-1.5">
+                    {d.status !== 'Emitida' && (
+                      <button
+                        onClick={() => updateInvoiceStatus(d, 'Emitida')}
+                        className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-semibold text-[10px]"
+                      >
+                        Marcar Emitida
+                      </button>
+                    )}
+                    {d.status !== 'Cancelada' && (
+                      <button
+                        onClick={() => updateInvoiceStatus(d, 'Cancelada')}
+                        className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 font-semibold text-[10px]"
+                      >
+                        Cancelar NF
+                      </button>
+                    )}
+                  </div>
+                </div>
                 <p>
                   {d.notes ||
                     'Associação sem fins lucrativos (Resolução IFC nº 63/2021). Receita integralmente revertida para custeio operacional, pesquisa e formação técnica dos membros da DATA Jr.'}
                 </p>
               </div>
 
-              <div className="border-t-2 border-dashed border-slate-300 pt-3 mt-4">
+              <div className="print-avoid-break border-t-2 border-dashed border-slate-300 pt-3 mt-4">
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end text-[10px] text-slate-500">
                   <div className="sm:col-span-6">
                     <p className="font-bold text-slate-700">
-                      Recebemos de DATA Jr. / ConsuPEJ os serviços constantes na {d.invoice_number}.
+                      Recebemos de DATA Jr.{partnerMode ? ' / ConsuPEJ' : ''} os serviços constantes na {d.invoice_number}.
                     </p>
                     <p className="mt-4 border-b border-slate-400 pb-0.5">Data do Recebimento: ____/____/________</p>
                   </div>
@@ -460,137 +674,230 @@ export default function BillingView() {
             </div>
           </div>
         ) : (
-          <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm p-6 sm:p-10 max-w-4xl mx-auto text-xs text-slate-700 space-y-6">
-            {/* Cabeçalho Institucional Contrato */}
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-slate-800 pb-4">
-              <div className="flex items-center gap-3">
-                <img src="/logo-horizontal.png" alt="DATA Jr." className="h-10 object-contain" />
-                <div>
-                  <p className="font-bold text-forest">
-                    DATA Jr. — Desenvolvimento de Automação e Tecnologia Agrícola
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    Instituto Federal Catarinense – Campus Araquari • Rodovia BR-280, km 27 • ej.datajunior@gmail.com
-                  </p>
-                  {partnerMode && (
-                    <p className="text-[11px] text-emerald-700 font-semibold">
-                      Parceira Intermediadora: ConsuPEJ – Consultoria Agropecuária (CNPJ 34.935.339/0001-00)
-                    </p>
-                  )}
+          <div className="print-doc bg-white rounded-2xl border border-emerald-100 shadow-sm p-6 sm:p-10 max-w-4xl mx-auto text-[12px] text-slate-800 space-y-4 leading-relaxed">
+            {/* Cabeçalho idêntico ao documento oficial */}
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-slate-900 pb-3">
+              <div className="flex items-center gap-3.5">
+                {partnerMode && (
+                  <div className="border-r border-slate-200 pr-3.5">
+                    <p className="font-bold text-emerald-800 text-sm">ConsuPEJ - Consultoria Agropecuária</p>
+                    <p className="text-[11px] text-slate-600">Instituto Federal Catarinense – Campus Araquari</p>
+                    <p className="text-[11px] text-slate-600">Colégio Agrícola, BR 280, km 27 – Araquari, SC</p>
+                    <p className="text-[11px] text-slate-600">consupej@gmail.com</p>
+                  </div>
+                )}
+                <div className="flex items-center gap-2.5">
+                  <img src="/logo-horizontal.png" alt="DATA Jr." className="h-9 object-contain" />
+                  <div>
+                    <p className="font-bold text-forest text-xs">DATA Jr. — Tecnologia Agrícola</p>
+                    <p className="text-[10px] text-slate-500">IFC Campus Araquari • ej.datajunior@gmail.com</p>
+                  </div>
                 </div>
               </div>
-              <div className="text-right">
-                <span className="inline-block px-3 py-1 rounded-full bg-sprout-light text-forest font-bold uppercase text-[11px]">
-                  Contrato {d.contract_number}
+              <div className="no-print text-right">
+                <span className="inline-block px-2.5 py-0.5 rounded-full bg-sprout-light text-forest font-bold text-[10px]">
+                  {d.contract_number} • {d.status}
                 </span>
-                <p className="text-[11px] text-slate-500 mt-1">Status: {d.status}</p>
               </div>
             </div>
 
-            <div className="text-center">
-              <h2 className="text-base font-bold text-slate-900 uppercase tracking-wide">
+            <div className="text-center py-1">
+              <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
                 {partnerMode
                   ? 'CONTRATO COLABORATIVO DE PRESTAÇÃO DE SERVIÇOS'
                   : `CONTRATO DE PRESTAÇÃO DE SERVIÇOS TECNOLÓGICOS — ${d.contract_number}`}
               </h2>
-              <p className="text-slate-500 mt-0.5">{d.title}</p>
+              <p className="text-[11px] text-slate-500">{d.title}</p>
             </div>
 
-            <div className="space-y-3 leading-relaxed text-justify">
+            <div className="space-y-3 text-justify">
               <p>Pelo presente instrumento particular, celebram entre si as partes:</p>
+
               <p>
-                <strong>CONTRATANTE:</strong> {d.client_name}
-                {d.client_document ? `, inscrito(a) no CPF/CNPJ sob nº ${d.client_document}` : ''}
-                {d.client_address ? `, residente/sediado(a) em ${d.client_address}` : ''}.
+                <strong>CONTRATANTE:</strong> <strong>{d.client_name}</strong>
+                {d.client_document ? `, inscrito(a) sob o CPF/CNPJ nº ${d.client_document}` : ''}
+                {d.client_address ? `, residente e domiciliado(a) em ${d.client_address}` : ''}.
               </p>
 
               {partnerMode ? (
                 <>
                   <p>
-                    <strong>CONTRATADA 1 (Intermediadora):</strong>{' '}
-                    <strong>ConsuPEJ - Consultoria Agropecuária</strong>, associação civil sem fins lucrativos, com sede na sala C-211 no Bloco C do Instituto Federal Catarinense - Campus Araquari, Rodovia BR 280 - km 27, Araquari/SC, CEP 89245-000, inscrita no CNPJ sob o nº <strong>34.935.339/0001-00</strong>, e-mail: consupej@gmail.com.
+                    <strong>CONTRATADA 1: ConsuPEJ - Consultoria Agropecuária</strong>, associação civil sem fins lucrativos, com sede na sala C-211 no Bloco C do Instituto Federal Catarinense - Campus Araquari, localizado na Rodovia BR 280 - km 27, Araquari/SC, CEP: 89245-000, inscrita no CNPJ sob o nº <strong>34.935.339/0001-00</strong>, e-mail: consupej@gmail.com, neste ato representada por sua Presidência.
                   </p>
                   <p>
-                    <strong>CONTRATADA 2 (Executora Técnica):</strong>{' '}
-                    <strong>DATA Jr. — Desenvolvimento de Automação e Tecnologia Agrícola</strong>, Empresa Júnior vinculada ao Instituto Federal Catarinense (IFC – Campus Araquari), regida pela Resolução IFC nº 63/2021, e-mail: ej.datajunior@gmail.com, sob supervisão técnica de: <strong>{d.ifc_advisor}</strong>.
+                    <strong>CONTRATADA 2: DATA Jr. — Desenvolvimento de Automação e Tecnologia Agrícola</strong>, Empresa Júnior vinculada ao Instituto Federal Catarinense - Campus Araquari, localizada na Rodovia BR 280 - km 27, Araquari/SC, CEP: 89245-000, e-mail: ej.datajunior@gmail.com, sob supervisão técnica de: <strong>{d.ifc_advisor}</strong>.
                   </p>
                 </>
               ) : (
                 <p>
-                  <strong>CONTRATADA:</strong>{' '}
-                  <strong>DATA Jr. — Desenvolvimento de Automação e Tecnologia Agrícola</strong>, Empresa Júnior sem fins lucrativos vinculada ao Instituto Federal Catarinense (IFC – Campus Araquari), regida pela Resolução IFC nº 63/2021, sob supervisão de: <strong>{d.ifc_advisor}</strong>.
+                  <strong>CONTRATADA: DATA Jr. — Desenvolvimento de Automação e Tecnologia Agrícola</strong>, Empresa Júnior sem fins lucrativos vinculada ao Instituto Federal Catarinense (IFC – Campus Araquari), regida pela Resolução IFC nº 63/2021, sob supervisão de: <strong>{d.ifc_advisor}</strong>.
                 </p>
               )}
 
               <p>
-                <strong>CLÁUSULA PRIMEIRA — DISPOSIÇÕES INICIAIS:</strong> As partes declaram possuir capacidade jurídica para firmar o presente instrumento, comprometendo-se reciprocamente a respeitar suas cláusulas sem exclusividade, desde que não haja conflito de interesses.
+                As partes acima identificadas têm, entre si, justo e acertado o presente contrato, que se regerá pelas cláusulas seguintes e pelas condições descritas no mesmo.
               </p>
 
+              <h3 className="font-bold text-center uppercase pt-2">CLÁUSULA PRIMEIRA - DISPOSIÇÕES INICIAIS</h3>
               <p>
-                <strong>CLÁUSULA SEGUNDA — DO OBJETO:</strong>{' '}
+                1.1. Declarando que possuem autorização legal para representar estas empresas e firmar este contrato de prestação de serviços, sob risco de sanções legais, os representantes legais concordam com o conteúdo deste documento, compreendem o seu significado e abrangência, e se comprometem, reciprocamente, a respeitar e fazer respeitar as condições estabelecidas no contrato, por eles mesmos e seus herdeiros ou sucessores, em qualquer situação.
+              </p>
+              <p>
+                1.2. As CONTRATADAS prestarão os serviços constantes neste instrumento contratual sem qualquer exclusividade, desempenhando atividades para terceiros em geral, desde que não haja conflito de interesses com o pactuado no presente contrato. Da mesma forma, a CONTRATANTE poderá contratar outros profissionais ou empresas para prestar os serviços constantes no objeto deste contrato sem qualquer exclusividade, desde que não haja conflito de interesses.
+              </p>
+
+              <h3 className="font-bold text-center uppercase pt-2">CLÁUSULA SEGUNDA - DO OBJETO</h3>
+              <p>
+                2.1.{' '}
                 {partnerMode
-                  ? `Constitui objeto a intermediação pela CONTRATADA 1 (ConsuPEJ) e o desenvolvimento, configuração e entrega pela CONTRATADA 2 (DATA Jr.) do seguinte escopo: ${d.scope}`
+                  ? `Constitui-se objeto do presente contrato a prestação de serviços de intermediação entre a CONTRATANTE e a CONTRATADA 2, a ser executada pela CONTRATADA 1 (ConsuPEJ), e o desenvolvimento e entrega tecnológica pela CONTRATADA 2 (DATA Jr.) em favor da CONTRATANTE, conforme escopo: ${d.scope}`
                   : d.scope}
               </p>
-
               <p>
-                <strong>CLÁUSULA TERCEIRA — DA EXECUÇÃO E OBRIGAÇÕES:</strong> Os serviços serão executados dentro da boa técnica e normas vigentes, incluindo levantamento de campo, desenvolvimento/montagem do sistema, configuração da plataforma de dados, instalação e testes de entrega com orientação ao CONTRATANTE. Caso aplicável chip SIM e plano de dados móveis para telemetria, o fornecimento e manutenção da franquia incumbem à CONTRATANTE.
+                2.2. As CONTRATADAS não têm a obrigação de realizar qualquer serviço diferente daqueles mencionados neste instrumento contratual, ainda que correlatos à execução do objeto principal, bem como não estão obrigadas a prestar serviços à pessoa diferente da CONTRATANTE, ainda que esta o solicite.
               </p>
 
-              <p>
-                <strong>CLÁUSULA QUARTA — DO PRAZO E VIGÊNCIA:</strong> O contrato entra em vigor na data de sua assinatura, com previsão de execução entre <strong>{formatDateBR(d.start_date)}</strong> e <strong>{formatDateBR(d.end_date)}</strong>, podendo ser prorrogado por acordo entre as partes ou atraso no fornecimento de acessos/materiais pela CONTRATANTE.
-              </p>
-
-              <p>
-                <strong>CLÁUSULA QUINTA — DOS VALORES, REPASSE E FORMA DE PAGAMENTO:</strong>{' '}
-                {partnerMode
-                  ? `Pela execução dos serviços, a CONTRATANTE pagará o valor total de ${formatBRL(d.total_value)} (${d.payment_terms}) na conta da CONTRATADA 1 (Banco 403 Cora SCD • Ag. 0001 • Conta 1300173-2 • Titular ConsuPEJ - Consultoria Agropecuária), que atuará sem remuneração própria de intermediação (R$ 0,00) e repassará integralmente o valor à CONTRATADA 2 (DATA Jr.) em até 5 dias úteis, mediante emissão de Nota Fiscal. O inadimplemento acarretará multa de 1,8% e juros de 1% ao mês.`
-                  : `Pela execução dos serviços, a CONTRATANTE pagará diretamente à conta institucional da CONTRATADA o valor total de ${formatBRL(d.total_value)} (${d.payment_terms}), mediante emissão de Nota Fiscal.`}
-              </p>
-
-              <p>
-                <strong>CLÁUSULA SEXTA — PROPRIEDADE INTELECTUAL E USO DE IMAGEM:</strong> Estudos, códigos-fonte base, relatórios e arquiteturas desenvolvidas permanecem sob propriedade intelectual das CONTRATADAS, garantindo-se à CONTRATANTE o pleno uso das entregas contratadas, bem como autorizada a divulgação institucional/acadêmica do projeto pela EJ.
-              </p>
-
-              <p>
-                <strong>CLÁUSULA SÉTIMA — RESCISÃO E FORO:</strong> Eventual rescisão imotivada exigirá aviso prévio de 30 (trinta) dias e multa compensatória de 10% sobre o saldo contratual. As partes elegem o foro da Comarca de <strong>Araquari/SC</strong> (título executivo extrajudicial, art. 784 do CPC) para dirimir quaisquer controvérsias.
-              </p>
-            </div>
-
-            <p className="text-right text-slate-600 pt-2">
-              Araquari/SC, {formatDateBR(d.start_date) || '27/11/2026'}.
-            </p>
-
-            <div className={`grid grid-cols-1 ${partnerMode ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-6 pt-8 text-center`}>
-              <div className="border-t border-slate-400 pt-2">
-                <p className="font-bold text-slate-800">{d.client_name}</p>
-                <p className="text-slate-500">Contratante</p>
-              </div>
+              <h3 className="font-bold text-center uppercase pt-2">CLÁUSULA TERCEIRA - DA EXECUÇÃO DO SERVIÇO</h3>
               {partnerMode && (
-                <div className="border-t border-slate-400 pt-2">
-                  <p className="font-bold text-forest">ConsuPEJ — Consultoria Agropecuária</p>
-                  <p className="text-slate-500">Contratada 1 (Intermediadora)</p>
-                </div>
+                <>
+                  <p>3.1. Os serviços da CONTRATADA 1 serão desenvolvidos por meio da intermediação entre a CONTRATANTE e a CONTRATADA 2.</p>
+                  <p>3.2. O serviço da CONTRATADA 2 será iniciado após a finalização dos serviços da CONTRATADA 1, contemplando: levantamento e definição do local, desenvolvimento/montagem e programação da solução, configuração da plataforma de dados, instalação em campo, testes e entrega com orientação de uso à CONTRATANTE.</p>
+                </>
               )}
-              <div className="border-t border-slate-400 pt-2">
-                <p className="font-bold text-forest">DATA Jr. — IFC Campus Araquari</p>
-                <p className="text-slate-500">{partnerMode ? 'Contratada 2 (Executora)' : 'Contratada'}</p>
-              </div>
+              <p>
+                3.3. A CONTRATADA 1 e a CONTRATADA 2 contarão com equipe que cuidará de todas as etapas do projeto mencionadas acima.
+              </p>
+              <p>
+                3.4. Caso a CONTRATANTE deseje a realização de qualquer serviço ou etapa diferente daquelas mencionadas no âmbito deste contrato, deverá solicitar sua execução por meio de uma nova contratação e contraprestação pelo serviço ou por meio da formalização de aditivo contratual.
+              </p>
+              <p>
+                3.5. A responsabilidade das CONTRATADAS se limita ao desenvolvimento dos serviços contratados através deste instrumento contratual.
+              </p>
+
+              <h3 className="font-bold text-center uppercase pt-2">CLÁUSULA QUARTA - DAS OBRIGAÇÕES DAS CONTRATADAS</h3>
+              <p>Compete às CONTRATADAS, após a assinatura deste instrumento, as seguintes obrigações:</p>
+              <p>4.1. Executar os serviços contratados dentro da boa técnica e dos costumes usuais em trabalhos do gênero, zelando pela boa qualidade das ações e serviços prestados.</p>
+              <p>4.2. Observar as orientações da CONTRATANTE, desde que não sejam contrárias à boa prática, legislação aplicável, ética ou boa-fé, elaboradas com base no acompanhamento e supervisão.</p>
+              <p>4.3. Cumprir com os prazos e demais compromissos estabelecidos no presente instrumento.</p>
+              <p>4.4. Tomar todas as precauções e cuidado para garantir a segurança dos envolvidos na execução deste contrato e garantir, quando solicitado, o sigilo sobre dados, materiais, documentos, especificações técnicas ou comerciais da CONTRATANTE.</p>
+              <p>4.5. Comunicar imediatamente ao representante da CONTRATANTE a ocorrência de qualquer impedimento à execução dos serviços.</p>
+              <p>4.6. Corrigir e refazer, conforme o caso, por sua inteira conta e responsabilidade, os serviços em que se verificarem vícios, defeitos ou incorreções resultantes de sua execução.</p>
+              <p>4.7. Emitir termo de quitação de pagamento quando solicitado pelo CONTRATANTE.</p>
+              <p>4.8. Emitir Nota Fiscal de todos os pagamentos realizados em seu favor pela CONTRATANTE e entregá-las em tempo hábil.</p>
+
+              <h3 className="font-bold text-center uppercase pt-2">CLÁUSULA QUINTA - DOS DIREITOS DAS CONTRATADAS</h3>
+              <p>5.1. Na finalização da prestação de serviços, solicitar que a CONTRATANTE firme declaração de que o contrato está findo, sendo consideradas as obrigações da CONTRATADA integralmente quitadas a partir de então.</p>
+              <p>5.2. Suspender, independentemente de notificação, a prestação dos serviços até o devido adimplemento, isenta de qualquer responsabilidade pelo atraso na entrega final do projeto na hipótese de atraso no repasse de recursos da CONTRATANTE.</p>
+
+              <h3 className="font-bold text-center uppercase pt-2">CLÁUSULA SEXTA - DAS OBRIGAÇÕES DA CONTRATANTE</h3>
+              <p>6.1. Não transferir a terceiros os direitos e obrigações acerca do(s) serviço(s) ajustado(s) por meio do presente contrato.</p>
+              <p>6.2. Permitir ao pessoal técnico das CONTRATADAS livre acesso às instalações, documentos, informações e arquivos necessários para a prestação do(s) serviço(s).</p>
+              <p>6.3. Enviar todas as informações, documentos e arquivos necessários para a execução do projeto dentro do tempo estabelecido.</p>
+              <p>6.4. Os documentos e informações de caráter sigiloso deverão ser informados pela CONTRATANTE às CONTRATADAS assim que compartilhados.</p>
+              <p>6.5. Remunerar as CONTRATADAS pelos serviços prestados nos termos estabelecidos, cumprindo fielmente os prazos e a forma definidos.</p>
+              <p>6.6. Informar as CONTRATADAS sobre quaisquer alterações de seus horários e rotinas que venham a afetar o andamento das atividades, acrescendo-se os dias de atraso ao prazo final.</p>
+              <p>6.7. Não copiar, ceder a terceiros ou distribuir, a qualquer tempo, informações sobre as atividades realizadas pelas CONTRATADAS, sem prévia autorização.</p>
+              <p>6.8. Notificar por escrito à CONTRATADA 1 defeitos e irregularidades encontradas, em até 5 (cinco) dias da entrega de cada etapa, fixando prazo mínimo de 5 (cinco) dias úteis para correção.</p>
+              <p>6.9. Quando solicitado, firmar declaração, em favor das CONTRATADAS, de que o contrato está findo.</p>
+              <p>6.10. Em caso de atraso por falta de cooperação da CONTRATANTE, esta será responsável por eventuais novas despesas de materiais e serviços.</p>
+              <p>6.11. Quando o escopo envolver telemetria móvel (GPRS/2G/4G), providenciar e custear o chip (cartão SIM) e o plano de dados móveis necessários, entregando-o até a data da instalação; as CONTRATADAS não respondem por falhas de cobertura ou bloqueio do plano da operadora.</p>
+
+              <h3 className="font-bold text-center uppercase pt-2">CLÁUSULA SÉTIMA - DOS DIREITOS DA CONTRATANTE</h3>
+              <p>7.1. Receber o serviço contratado dentro da boa técnica, dos costumes usuais em trabalhos do gênero e com qualidade.</p>
+              <p>7.2. Ter suas orientações e opiniões observadas pelas CONTRATADAS, desde que não contrárias à boa prática, legislação aplicável, ética ou boa-fé.</p>
+              <p>7.3. Receber as etapas do serviço dentro dos prazos acordados, ressalvadas as hipóteses previstas neste instrumento.</p>
+              <p>7.4. Ter seus dados e documentos mantidos em sigilo quando solicitados.</p>
+              <p>7.5. Ser comunicado imediatamente em caso de impedimento à execução dos serviços.</p>
+              <p>7.6. Pedir pela correção de eventuais vícios ou incorreções resultantes da execução.</p>
+              <p>7.7. Solicitar termo de quitação de pagamento às CONTRATADAS.</p>
+              <p>7.8. Receber em tempo hábil as Notas Fiscais referentes aos pagamentos efetuados.</p>
+
+              <h3 className="font-bold text-center uppercase pt-2">CLÁUSULA OITAVA - DO PRAZO</h3>
+              <p>8.1. O contrato entra em vigor após sua assinatura e possui vigência até a data de entrega dos serviços contratados e a quitação do pagamento pelo serviço.</p>
+              <p>
+                8.2. O projeto realizado tem previsão de início em <strong>{formatDateBR(d.start_date)}</strong> e finalização em <strong>{formatDateBR(d.end_date)}</strong>.
+              </p>
+              <p>8.3. Os serviços poderão ter sua data de entrega prorrogada em caso fortuito, força maior ou atraso de validações pela CONTRATANTE (8.4).</p>
+
+              <h3 className="font-bold text-center uppercase pt-2">CLÁUSULA NONA - DOS VALORES E FORMAS DE PAGAMENTO</h3>
+              {partnerMode ? (
+                <>
+                  <p>9.1. A CONTRATADA 1 não cobra remuneração própria pela intermediação (R$ 0,00), atuando como recebedora do pagamento da CONTRATANTE e repassando-o integralmente à CONTRATADA 2.</p>
+                  <p>
+                    9.2. Pela execução dos serviços contratados, pagará a CONTRATANTE à CONTRATADA 1 o valor total de <strong>{formatBRL(d.total_value)}</strong> ({d.payment_terms}), valor este que será integralmente repassado à CONTRATADA 2.
+                  </p>
+                  <p>
+                    9.2.1. O pagamento será realizado por depósito/transferência bancária ou PIX, na conta da CONTRATADA 1: <strong>Agência 0001, Conta 1300173-2, Instituição 403 - Cora SCD, titular ConsuPEJ - Consultoria Agropecuária</strong>, devendo apresentar o comprovante pelo e-mail consupej@gmail.com.
+                  </p>
+                  <p>9.2.2. A CONTRATADA 1 repassará à CONTRATADA 2 o valor integral recebido, sem qualquer desconto, em até 5 (cinco) dias úteis contados do recebimento, enviando o comprovante à CONTRATADA 2.</p>
+                  <p>9.2.3. O pagamento feito pela CONTRATANTE à CONTRATADA 1 quita a obrigação perante a CONTRATADA 2 no valor correspondente.</p>
+                </>
+              ) : (
+                <p>
+                  9.1. Pela execução dos serviços contratados, pagará a CONTRATANTE à CONTRATADA o valor total de <strong>{formatBRL(d.total_value)}</strong> ({d.payment_terms}), mediante emissão de Nota Fiscal.
+                </p>
+              )}
+              <p>9.4. O inadimplemento acarretará multa de 1,8% sobre a parcela não paga, além de juros moratórios de 1% ao mês pro rata die e atualização pelo IGP-M. Em caso de atraso injustificado das CONTRATADAS, haverá redução de 2% sobre o valor total do contrato (9.5).</p>
+
+              <h3 className="font-bold text-center uppercase pt-2">CLÁUSULA DÉCIMA - DO USO DE IMAGEM</h3>
+              <p>10.1. Fica permitida a divulgação pelas CONTRATADAS do nome da CONTRATANTE como cliente, bem como imagens, ilustrações e resultados do projeto desenvolvido, para fins acadêmicos e comerciais, sem ônus.</p>
+
+              <h3 className="font-bold text-center uppercase pt-2">CLÁUSULA DÉCIMA PRIMEIRA - DA PROPRIEDADE INTELECTUAL</h3>
+              <p>11.1. Estudos, projetos, relatórios e bancos de dados desenvolvidos ao longo da prestação dos serviços serão de propriedade intelectual exclusiva das CONTRATADAS, cabendo à CONTRATANTE o direito de uso sobre as entregas descritas na Cláusula Segunda.</p>
+
+              <h3 className="font-bold text-center uppercase pt-2">CLÁUSULA DÉCIMA SEGUNDA - DO DESCUMPRIMENTO E RESCISÃO</h3>
+              <p>12.1. O contrato poderá ser rescindido mediante prévia e motivada notificação por mora superior a 30 dias, desídia injustificada, atraso superior a 10 dias no repasse de informações pela CONTRATANTE ou descumprimento reiterado, incorrendo a parte culpada em multa compensatória de 10% (12.3) e aviso prévio de 30 dias (12.4). Em caso de rescisão bilateral, será firmado distrato nos termos do art. 472 do Código Civil (12.5).</p>
+
+              <h3 className="font-bold text-center uppercase pt-2">CLÁUSULA DÉCIMA TERCEIRA - DA RESILIÇÃO</h3>
+              <p>13.1. Qualquer das partes poderá resilir o contrato antes de finalizada a prestação mediante notificação escrita com aviso prévio de 30 (trinta) dias (13.2), sujeita à quitação das etapas cumpridas e multa de 10% nos termos dos itens 13.3 e 13.4.</p>
+
+              <h3 className="font-bold text-center uppercase pt-2">CLÁUSULA DÉCIMA QUARTA - DAS DISPOSIÇÕES GERAIS</h3>
+              <p>14.1. Aplicam-se as disposições do Código Civil Brasileiro (Lei nº 10.406/2002), constituindo o presente instrumento título executivo extrajudicial nos termos do art. 784 do Código de Processo Civil (Lei nº 13.105/2015) (14.2).</p>
+              <p>14.3. As partes elegem o foro da Comarca da cidade de <strong>Araquari/SC</strong> como competente para dirimir quaisquer controvérsias.</p>
+              <p>14.4. Não existe entre as partes vínculo empregatício, trabalhista, previdenciário ou societário (14.5 e 14.9), sendo vedada cessão sem prévia autorização escrita (14.10). Este instrumento representa o acordo integral entre as partes, assinado em 2 (duas) vias de igual teor e forma.</p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-6 text-xs text-slate-500">
-              <div className="border-t border-slate-300 pt-2">
-                <p className="font-semibold text-slate-700">Testemunha 1</p>
-                <p>Nome / CPF / RG:</p>
-              </div>
-              <div className="border-t border-slate-300 pt-2">
-                <p className="font-semibold text-slate-700">Testemunha 2</p>
-                <p>Nome / CPF / RG:</p>
-              </div>
-            </div>
+            <div className="print-avoid-break space-y-6 pt-4">
+              <p className="text-right text-slate-700">
+                Araquari, {formatDateBR(d.start_date) || '27/11/2026'}.
+              </p>
 
-            <div className="pt-4 border-t border-slate-100 text-[11px] text-slate-400 text-center">
-              Documento gerado pelo Sistema de Gestão DATA Jr. • Conformidade Resolução IFC nº 63/2021
+              <div className={`grid grid-cols-1 ${partnerMode ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-6 pt-6 text-center`}>
+                {partnerMode && (
+                  <div className="border-t border-slate-500 pt-2">
+                    <p className="font-bold text-emerald-800">ConsuPEJ - Consultoria Agropecuária</p>
+                    <p className="text-slate-500 italic">Representante da CONTRATADA 1</p>
+                  </div>
+                )}
+                <div className="border-t border-slate-500 pt-2">
+                  <p className="font-bold text-forest">DATA Jr. — IFC Campus Araquari</p>
+                  <p className="text-slate-500 italic">
+                    {partnerMode ? 'Representante da CONTRATADA 2' : 'Representante da CONTRATADA'}
+                  </p>
+                </div>
+                <div className="border-t border-slate-500 pt-2">
+                  <p className="font-bold text-slate-800">{d.client_name}</p>
+                  <p className="text-slate-500 italic">Representante da CONTRATANTE</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-4 text-xs text-slate-600">
+                <div className="border-t border-slate-300 pt-2">
+                  <p className="font-semibold text-slate-700">Testemunha 1:</p>
+                  <p>CPF:</p>
+                  <p>RG:</p>
+                </div>
+                <div className="border-t border-slate-300 pt-2">
+                  <p className="font-semibold text-slate-700">Testemunha 2:</p>
+                  <p>CPF:</p>
+                  <p>RG:</p>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-200 flex items-center justify-between text-[10px] text-slate-500">
+                <span>INSTITUTO FEDERAL Catarinense — Campus Araquari</span>
+                <span>Resolução IFC nº 63/2021 • Sistema DATA Jr.</span>
+              </div>
             </div>
           </div>
         )}
@@ -740,9 +1047,16 @@ export default function BillingView() {
                           </button>
                         )}
                         <button
+                          onClick={() => downloadInvoiceXml(inv)}
+                          className="p-1.5 text-slate-500 hover:text-forest"
+                          title="Baixar XML Fiscal"
+                        >
+                          <Download className="w-4 h-4" />
+                        </button>
+                        <button
                           onClick={() => setPrintDoc({ docType: 'invoice', data: inv })}
                           className="p-1.5 text-slate-500 hover:text-forest"
-                          title="Imprimir / PDF"
+                          title="Visualizar / Imprimir PDF"
                         >
                           <Printer className="w-4 h-4" />
                         </button>
@@ -935,7 +1249,24 @@ export default function BillingView() {
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Impostos (R$)</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block font-medium text-slate-600">Impostos (R$)</label>
+                    <div className="flex gap-1">
+                      {[0, 2, 5].map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => {
+                            const g = Number(invForm.gross_amount || 0);
+                            setInvForm({ ...invForm, tax_amount: ((g * pct) / 100).toFixed(2) });
+                          }}
+                          className="px-1.5 py-0.5 rounded bg-[#F6F9F6] border border-emerald-200 text-[10px] font-semibold text-forest hover:bg-sprout-light"
+                        >
+                          {pct}%
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <input
                     type="number"
                     step="0.01"
@@ -955,6 +1286,13 @@ export default function BillingView() {
                     className="w-full rounded-xl border border-slate-200 px-3 py-2"
                   />
                 </div>
+              </div>
+
+              <div className="rounded-xl bg-[#F6F9F6] border border-emerald-100 px-3.5 py-2.5 flex items-center justify-between">
+                <span className="text-slate-600 font-medium">Valor Líquido Calculado:</span>
+                <span className="text-sm font-bold text-forest">
+                  {formatBRL(Math.max(0, Number(invForm.gross_amount || 0) - Number(invForm.tax_amount || 0)))}
+                </span>
               </div>
 
               <div>
