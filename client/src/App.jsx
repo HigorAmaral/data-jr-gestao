@@ -76,12 +76,31 @@ const NAV_GROUPS = [
 ];
 
 const ALL_NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
+const VALID_TAB_IDS = new Set(ALL_NAV_ITEMS.map((item) => item.id));
+
+function getInitialTab() {
+  try {
+    const hashTab = window.location.hash.replace(/^#/, '');
+    if (VALID_TAB_IDS.has(hashTab)) return hashTab;
+    const saved = localStorage.getItem('datajr_active_tab');
+    if (saved && VALID_TAB_IDS.has(saved)) return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'dashboard';
+}
 
 export default function App() {
   const [user, setUser] = useState(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
-  const [activeTab, setActiveTab] = useState('dashboard');
-  const [year, setYear] = useState('2027');
+  const [activeTab, setActiveTab] = useState(getInitialTab);
+  const [year, setYear] = useState(() => {
+    try {
+      return localStorage.getItem('datajr_year') || '2027';
+    } catch {
+      return '2027';
+    }
+  });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [alerts, setAlerts] = useState([]);
@@ -224,7 +243,38 @@ export default function App() {
     setUser(null);
   }
 
+  useEffect(() => {
+    try {
+      localStorage.setItem('datajr_active_tab', activeTab);
+    } catch {
+      // ignore storage errors
+    }
+    if (window.location.hash !== `#${activeTab}`) {
+      window.history.replaceState(null, '', `#${activeTab}`);
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('datajr_year', year);
+    } catch {
+      // ignore storage errors
+    }
+  }, [year]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const hashTab = window.location.hash.replace(/^#/, '');
+      if (VALID_TAB_IDS.has(hashTab)) {
+        setActiveTab(hashTab);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
   function navigateTo(tabId) {
+    if (!VALID_TAB_IDS.has(tabId)) return;
     setActiveTab(tabId);
     setDrawerOpen(false);
     setAlertsOpen(false);
