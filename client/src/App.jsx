@@ -39,7 +39,6 @@ const DreSummaryView = lazy(() => import('./components/DreSummaryView'));
 const SheetsView = lazy(() => import('./components/SheetsView'));
 const TeamView = lazy(() => import('./components/TeamView'));
 const ProjectsView = lazy(() => import('./components/ProjectsView'));
-const GovernanceView = lazy(() => import('./components/GovernanceView'));
 const ProvidersView = lazy(() => import('./components/ProvidersView'));
 const BillingView = lazy(() => import('./components/BillingView'));
 const ProductsView = lazy(() => import('./components/ProductsView'));
@@ -72,7 +71,6 @@ const NAV_GROUPS = [
       { id: 'team', label: 'Equipe & Horas', icon: Users },
       { id: 'projects', label: 'Projetos & Clientes', icon: Briefcase },
       { id: 'operations', label: 'CRM & Estações', icon: Kanban },
-      { id: 'governance', label: 'Formalização & Atas', icon: ShieldCheck },
       { id: 'settings', label: 'Acessos & Senha', icon: Settings },
     ],
   },
@@ -185,16 +183,6 @@ export default function App() {
     apiFetch(`/api/dashboard?year=${year}`)
       .then((res) => {
         const list = [];
-        if (res.formalization && res.formalization.completed < res.formalization.total) {
-          const remaining = res.formalization.total - res.formalization.completed;
-          list.push({
-            id: 'form',
-            kind: 'governance',
-            title: `${remaining} etapa(s) pendente(s) na Resolução IFC 63/2021`,
-            subtitle: `${res.formalization.percent}% do checklist institucional concluído`,
-            tab: 'governance',
-          });
-        }
         if (res.kpis && (res.kpis.pendenteEntradas > 0 || res.kpis.pendenteSaidas > 0)) {
           const totalPend = (res.kpis.pendenteEntradas || 0) + (res.kpis.pendenteSaidas || 0);
           list.push({
@@ -219,7 +207,7 @@ export default function App() {
           kind: 'mentoring',
           title: 'Mentoria NuVaBo <> Data Jr.',
           subtitle: 'Quartas-feiras, das 15h às 16h • Aslan Adolfo',
-          tab: 'governance',
+          tab: 'dashboard',
         });
         setAlerts(list);
       })
@@ -749,7 +737,6 @@ export default function App() {
             {activeTab === 'team' && <TeamView />}
             {activeTab === 'projects' && <ProjectsView />}
             {activeTab === 'operations' && <OperationsView />}
-            {activeTab === 'governance' && <GovernanceView />}
             {activeTab === 'settings' && <SettingsView user={user} />}
           </Suspense>
         </main>

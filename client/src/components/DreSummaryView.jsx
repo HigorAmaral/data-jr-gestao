@@ -161,7 +161,7 @@ export default function DreSummaryView({ year }) {
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <div className="rounded-xl bg-[#F6F9F6] p-3.5 border border-emerald-100">
               <p className="text-slate-500 flex items-center gap-1">
                 <CheckCircle2 className="w-3.5 h-3.5 text-forest" />
@@ -198,19 +198,6 @@ export default function DreSummaryView({ year }) {
               </p>
               <p className="text-[11px] text-slate-500 mt-0.5">
                 {dashData.kpis?.activeMembers || 0} membro(s) ativos no exercício
-              </p>
-            </div>
-
-            <div className="rounded-xl bg-[#F6F9F6] p-3.5 border border-emerald-100">
-              <p className="text-slate-500 flex items-center gap-1">
-                <FileSpreadsheet className="w-3.5 h-3.5 text-forest" />
-                Formalização Estatutária
-              </p>
-              <p className="text-lg font-bold text-forest mt-1">
-                {dashData.formalization?.percent || 0}%
-              </p>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                {dashData.formalization?.completed || 0} de {dashData.formalization?.total || 0} etapas concluídas
               </p>
             </div>
           </div>

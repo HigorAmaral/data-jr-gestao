@@ -111,7 +111,6 @@ export default function DashboardView({ year, onNavigate }) {
       `• Leads Ativos no Funil CRM: ${agenda.crmActiveLeads}`,
       `• Estações Instaladas em Campo: ${agenda.fieldUnitsActive}`,
       `• Pedidos de Hardware Pendentes: ${agenda.pendingOrders}`,
-      `• Itens de Formalização Pendentes: ${agenda.pendingFormalization}`,
       `• Horas Dedicadas pela Equipe: ${Number(agenda.totalTeamHours || 0).toFixed(1)}h`,
     ].join('\n');
     navigator.clipboard?.writeText(text);
@@ -457,45 +456,8 @@ export default function DashboardView({ year, onNavigate }) {
         </div>
       </div>
 
-      {/* Painel Administrativo: Formalização, Equipe/Projetos e Mentoria NuVaBo */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="bg-white rounded-2xl p-5 border border-emerald-100 shadow-sm">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="font-semibold text-slate-800 flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-sprout" />
-              Formalização IFC (63/2021)
-            </h3>
-            <span className="text-xs font-bold text-forest bg-sprout-light px-2.5 py-1 rounded-full">
-              {formalization.percent}%
-            </span>
-          </div>
-          <div className="w-full bg-slate-100 rounded-full h-2.5 mb-3 overflow-hidden">
-            <div
-              className="bg-sprout h-2.5 rounded-full transition-all"
-              style={{ width: `${formalization.percent}%` }}
-            />
-          </div>
-          <p className="text-xs text-slate-500 mb-3">
-            {formalization.completed} de {formalization.total} encaminhamentos concluídos
-          </p>
-          <ul className="space-y-2">
-            {formalization.pendingTop.map((t) => (
-              <li
-                key={t.id}
-                className="text-xs bg-slate-50 rounded-xl p-2.5 text-slate-700 border border-slate-100"
-              >
-                {t.title}
-              </li>
-            ))}
-          </ul>
-          <button
-            onClick={() => onNavigate('governance')}
-            className="mt-4 text-xs font-semibold text-forest hover:underline"
-          >
-            Gerenciar checklist completo →
-          </button>
-        </div>
-
+      {/* Painel Administrativo: Equipe/Projetos e Mentoria NuVaBo */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white rounded-2xl p-5 border border-emerald-100 shadow-sm flex flex-col justify-between">
           <div>
             <h3 className="font-semibold text-slate-800 mb-3">Operação & Equipe</h3>
@@ -673,7 +635,7 @@ export default function DashboardView({ year, onNavigate }) {
               </div>
             </div>
             <p className="mt-4 text-[11px] text-slate-500">
-              Pendências de formalização: <strong>{nuvaboAgenda.pendingFormalization}</strong> item(ns). Use o botão acima para colar os indicadores no grupo da incubadora.
+              Use o botão acima para colar os indicadores no grupo da incubadora.
             </p>
           </div>
         )}
